@@ -1,0 +1,70 @@
+
+name: Build DovEngine Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.2
+        with:
+          version: latest
+
+      - name: Configure CMake and dependencies
+        shell: pwsh
+        run: |
+          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          if (-not $env:VCPKG_ROOT) { $env:VCPKG_ROOT = 'C:\vcpkg' }
+          if (-not (Test-Path "$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake")) { throw 'vcpkg toolchain not found' }
+          cmake --preset windows-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Compile Release
+        shell: pwsh
+        run: cmake --build --preset windows-x64 --parallel 2
+
+      - name: Run non-graphics tests
+        shell: pwsh
+        run: |
+          $env:PATH = "$PWD\out\windows-x64\vcpkg_installed\x64-windows\bin;$env:PATH"
+          ctest --preset windows-x64 -R '^(core_and_scene|DovScript_VM|import_and_material|project_lifecycle)$' --no-tests=error
+
+      - name: Package Windows x64
+        shell: pwsh
+        run: |
+          $bin = 'out/windows-x64/bin/Release'
+          $deps = 'out/windows-x64/vcpkg_installed/x64-windows'
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "$bin/DovEditor.exe", "$bin/DovRuntime.exe" dist
+          Get-ChildItem "$bin/*.dll", "$deps/bin/*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination dist -Force
+          if (Test-Path "$bin/platforms") { Copy-Item "$bin/platforms" dist -Recurse -Force }
+          if (-not (Test-Path 'dist/platforms/qwindows.dll')) {
+            $plugin = Get-ChildItem $deps -Recurse -Filter qwindows.dll | Where-Object { $_.FullName -notmatch '[\\/]debug[\\/]' } | Select-Object -First 1
+            if (-not $plugin) { throw 'Qt Windows plugin not found' }
+            New-Item -ItemType Directory -Force dist/platforms | Out-Null
+            Copy-Item $plugin.FullName dist/platforms
+          }
+          Copy-Item examples, docs, README.md dist -Recurse -Force
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: DovEngine-0.2.1-Windows-x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
