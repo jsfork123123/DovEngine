@@ -804,7 +804,7 @@ class Vulkan final : public DovRHI {
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         VK_OK(vkBeginCommandBuffer(cmd, &begin));
-        auto fallback = bindMaterial({}, cmd);
+        auto fallback = bindMaterial(f.background, cmd);
         stats.drawCalls = 0;
         for (auto &batch : f.batches) {
             slot.retained.push_back(batch.mesh);

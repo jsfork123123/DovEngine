@@ -162,6 +162,21 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
     for (auto &o : s.objects)
         if (s.lights.contains(o.id) && s.enabled(o.id))
             lights.emplace_back(s.world(o.id), s.lights.at(o.id));
+    float angle = (cam.hour - 6) * glm::pi<float>() / 12;
+    float elevation = std::sin(angle);
+    Vec3 solar = glm::normalize(Vec3(-.72f * std::cos(angle) - .35f, elevation * .79f, -1));
+    float day = glm::smoothstep(-.23f, .38f, elevation);
+    if (s.air.sync) {
+        auto it = std::find_if(lights.begin(), lights.end(), [](auto &v) { return v.second.type == 0; });
+        if (it == lights.end()) {
+            lights.emplace_back(Mat4(1), Light{});
+            it = lights.end() - 1;
+        }
+        it->first[2] = glm::vec4(elevation < -.1f ? -solar : solar, 0);
+        it->second.intensity *= .04f + day;
+        it->second.color *= glm::mix(Vec3(.35, .47, .9), glm::mix(Vec3(1, .42, .18), Vec3(1), day),
+                                     glm::smoothstep(-.3f, .03f, elevation));
+    }
     if (!lights.empty()) {
         auto &[transform, l] = lights.front();
         sun = glm::normalize(Vec3(transform[2]));
@@ -177,7 +192,7 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
     vec(Vec3(world[3]));
     vec(light);
     f.texels.push_back(uint32_t(lights.size()));
-    vec(s.ambient);
+    vec(s.ambient * (s.air.sync ? .08f + .92f * day : 1.f));
     scalar(!indexed || s.environment.empty() ? 0.f : s.environmentPower);
     for (auto &[transform, l] : lights) {
         vec(Vec3(transform[3]));
@@ -188,6 +203,18 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
         scalar(glm::cos(glm::radians(std::min(l.inner, l.outer - .05f))));
         scalar(glm::cos(glm::radians(l.outer)));
         f.texels.insert(f.texels.end(), 3, 0);
+    }
+    scalar(s.air.phase);
+    scalar(s.air.haze);
+    scalar(s.air.fog);
+    scalar(s.air.base);
+    scalar(s.air.height);
+    scalar(s.air.falloff);
+    scalar(day);
+    scalar(cam.hour);
+    if (indexed && !s.environment.empty() && s.environmentPower > 0) {
+        Assets::texture(s.environment);
+        f.background[6] = {s.environment, Sampling{2, 0}};
     }
     f.shadowSize = s.shadows.resolution;
     if (indexed)
@@ -274,10 +301,7 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
             material.x = -1;
         if (indexed) {
             MaterialTextures keys{};
-            if (!s.environment.empty() && s.environmentPower > 0) {
-                Assets::texture(s.environment);
-                keys[6] = {s.environment, Sampling{2, 0}};
-            }
+            keys[6] = f.background[6];
             if (!mesh.texture.empty())
                 keys[0] = {mesh.texture, mesh.sampling};
             for (unsigned k = 0; k < 5; k++)

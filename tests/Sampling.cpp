@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
     Mat4 world = glm::translate(Mat4(1), Vec3(0, 0, 2));
     auto render = [&](float shift = 0) {
         auto f = compose(s, camera, world, 1, false, true);
-        check(f.texels.size() == 15, "Texture copied to storage buffer");
+        check(f.texels.size() == 23, "Texture copied to storage buffer");
         if (shift != 0) {
             auto uv = std::make_shared<IndexedMesh>(*f.batches.front().mesh);
             for (auto &v : uv->vertices)

@@ -12,6 +12,7 @@ struct Model {
 struct Texture {
     int width = 0, height = 0;
     std::vector<uint32_t> rgba;
+    std::vector<glm::vec4> radiance;
 };
 uint64_t revision();
 void use(const fs::path &assetsDirectory);

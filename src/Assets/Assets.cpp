@@ -89,6 +89,20 @@ Texture decodeTexture(const fs::path &path) {
     if(fs::file_size(path)>320u*1024*1024)throw std::runtime_error("Texture file exceeds 320 MiB");
     auto data=read(path);
     int channels=0;
+    auto bytes=reinterpret_cast<const stbi_uc *>(data.data());
+    if(stbi_is_hdr_from_memory(bytes,int(data.size()))){
+        std::unique_ptr<float,decltype(&stbi_image_free)> fp(
+            stbi_loadf_from_memory(bytes,int(data.size()),&t.width,&t.height,&channels,4),stbi_image_free);
+        if(!fp)throw std::runtime_error("Damaged HDR texture");
+        t.radiance.reserve(size_t(t.width)*t.height);
+        t.rgba.reserve(size_t(t.width)*t.height);
+        for(int i=0;i<t.width*t.height;i++){
+            auto rgb=glm::clamp(Vec3(fp.get()[4*i],fp.get()[4*i+1],fp.get()[4*i+2]),0.f,65504.f);
+            t.radiance.emplace_back(rgb,1.f);
+            t.rgba.push_back(glm::packUnorm4x8(glm::vec4(glm::pow(rgb,Vec3(1.f/2.2f)),1)));
+        }
+        return t;
+    }
     std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
         stbi_load_from_memory(reinterpret_cast<const stbi_uc *>(data.data()), int(data.size()), &t.width,
                               &t.height, &channels, 4),

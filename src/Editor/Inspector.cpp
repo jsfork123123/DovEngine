@@ -199,9 +199,10 @@ void Editor::inspect() {
             uv("UV tiling", m.tiling);
             uv("UV offset", m.offset);
             section("TEXTURE MAPS");
-            QStringList files = QDir(showPath(project.root() / "Assets/Textures"))
-                                    .entryList({"*.png", "*.jpg", "*.jpeg", "*.ppm", "*.bmp", "*.tga"},
-                                               QDir::Files, QDir::Name);
+            QStringList files =
+                QDir(showPath(project.root() / "Assets/Textures"))
+                    .entryList({"*.png", "*.jpg", "*.jpeg", "*.ppm", "*.bmp", "*.tga", "*.hdr"}, QDir::Files,
+                               QDir::Name);
             QStringList titles{"Albedo", "Normal", "Metallic", "Roughness", "Occlusion", "Emission"};
             for (int i = 0; i < 6; ++i) {
                 auto line = row();
@@ -348,9 +349,9 @@ void Editor::inspect() {
         field("Environment power", scene.environmentPower, 0, 100000);
         auto env = new QComboBox;
         env->addItem("No environment");
-        env->addItems(
-            QDir(showPath(project.root() / "Assets/Textures"))
-                .entryList({"*.png", "*.jpg", "*.jpeg", "*.ppm", "*.bmp", "*.tga"}, QDir::Files, QDir::Name));
+        env->addItems(QDir(showPath(project.root() / "Assets/Textures"))
+                          .entryList({"*.png", "*.jpg", "*.jpeg", "*.ppm", "*.bmp", "*.tga", "*.hdr"},
+                                     QDir::Files, QDir::Name));
         if (!scene.environment.empty()) {
             if (env->findText(q(scene.environment)) < 0)
                 env->addItem(q(scene.environment));
@@ -388,6 +389,28 @@ void Editor::inspect() {
             auto exposure = row();
             exposure->addWidget(label("Exposure EV (HDR)", "muted"));
             number(exposure, scene.post.exposure, -16, 16, .1);
+        }
+        if (view->usesVulkan()) {
+            section("ATMOSPHERE");
+            auto &a = scene.air;
+            auto airField = [&](QString text, float &v, float low, float high, double step) {
+                auto line = row();
+                line->addWidget(label(text, "muted"));
+                number(line, v, low, high, step);
+            };
+            airField("Wind", a.wind, -10, 10, .005);
+            airField("Haze", a.haze, 0, 10, .1);
+            airField("Distance fog", a.fog, 0, 1, .001);
+            airField("Height fog", a.height, 0, 1, .001);
+            airField("Fog base", a.base, -10000, 10000, .1);
+            airField("Height falloff", a.falloff, 0, 10, .01);
+            auto sync = new QCheckBox("Sync first directional light to sky");
+            sync->setChecked(a.sync);
+            layout->addWidget(sync);
+            connect(sync, &QCheckBox::toggled, this, [this](bool b) {
+                scene.air.sync = b;
+                commit(false);
+            });
         }
         section("CAMERA", [this, id] { scene.cameras.erase(id); });
         auto ortho = new QCheckBox("Orthographic");

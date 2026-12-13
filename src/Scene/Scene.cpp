@@ -111,6 +111,7 @@ std::optional<Id> Scene::camera() const {
     return {};
 }
 void Scene::tick(float dt) {
+    air.phase+=dt*air.wind;
     for (auto &[id, s] : spins)
         if (enabled(id))
             at(id).transform.rotation += s.degrees * dt;
@@ -264,6 +265,8 @@ std::string Scene::serialize() const {
     return J{{"format", 1}, {"objects", nodes},{"ambient",arr(ambient)},{"environment",environment},
              {"environmentPower",environmentPower},
              {"post",encodePost(post)},
+             {"air",{{"wind",air.wind},{"haze",air.haze},{"fog",air.fog},{"base",air.base},
+                     {"height",air.height},{"falloff",air.falloff},{"sync",air.sync}}},
              {"shadows",{{"size",shadows.resolution},{"filter",shadows.filter},{"distance",shadows.distance},
                          {"bias",shadows.bias},{"normalBias",shadows.normalBias}}}}.dump(2);
 }
@@ -272,6 +275,11 @@ Scene Scene::parse(std::string_view data) {
     if (doc.at("format") != 1 || !doc.at("objects").is_array())
         throw std::runtime_error("Invalid scene format");
     Scene s;
+    if(doc.contains("air")){
+        auto &v=doc.at("air");
+        s.air={v.value("wind",.025f),v.value("haze",1.f),v.value("fog",0.f),v.value("base",0.f),
+               v.value("height",0.f),v.value("falloff",.2f),v.value("sync",false)};
+    }
     if (doc.contains("post"))s.post=decodePost(doc.at("post"));
     if (doc.contains("shadows")) {
         auto &v=doc.at("shadows");

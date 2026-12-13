@@ -51,6 +51,7 @@ struct RenderStats {
     uint64_t frames{}, uploads{}, uploadedBytes{}, readbacks{}, rebuilds{}, drawCalls{};
 };
 struct Frame {
+    MaterialTextures background{};
     PostSettings post;
     glm::vec4 projection{}; // Near, far, horizontal and vertical view scale.
     bool ortho=false;

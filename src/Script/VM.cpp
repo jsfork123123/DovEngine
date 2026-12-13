@@ -108,6 +108,12 @@ struct Context {
         case LightInner: return localLight().inner;
         case LightOuter: return localLight().outer;
         case EnvironmentPower: return scene.environmentPower;
+        case Wind: return scene.air.wind;
+        case Haze: return scene.air.haze;
+        case Fog: return scene.air.fog;
+        case FogBase: return scene.air.base;
+        case FogHeight: return scene.air.height;
+        case FogFalloff: return scene.air.falloff;
         case Roughness: return localMesh().roughness;
         case Metallic: return localMesh().metallic;
         case CameraFov: return localCamera().fov;
@@ -126,6 +132,9 @@ struct Context {
         switch (r.slot) {
         case MouseX: return Vec3(mouse.x);
         case MouseY: return Vec3(mouse.y);
+        case SyncSun: return Vec3(float(scene.air.sync));
+        case Wind: case Haze: case Fog: case FogBase: case FogHeight: case FogFalloff:
+            return Vec3(scalar(r.slot));
         case LightType: return Vec3(float(localLight().type));
         case LightRange: case LightInner: case LightOuter: case EnvironmentPower: return Vec3(scalar(r.slot));
         case LightShadows: return Vec3(float(localLight().shadows));
@@ -169,6 +178,11 @@ struct Context {
         case CameraSize: localCamera().orthoSize = glm::clamp(v.x, .01f, 100000.f); return;
         case Roughness: case Metallic: case Clouds:
             scalar(r.slot) = glm::clamp(v.x, 0.f, 1.f); return;
+        case SyncSun: scene.air.sync=v.x!=0;return;
+        case Wind: scalar(r.slot)=glm::clamp(v.x,-10.f,10.f);return;
+        case FogBase: scalar(r.slot)=glm::clamp(v.x,-10000.f,10000.f);return;
+        case Haze: case FogFalloff: scalar(r.slot)=glm::clamp(v.x,0.f,10.f);return;
+        case Fog: case FogHeight: scalar(r.slot)=glm::clamp(v.x,0.f,1.f);return;
         case LightType: localLight().type=std::clamp(int(v.x),0,2); return;
         case LightRange: scalar(r.slot)=glm::clamp(v.x,.01f,100000.f); return;
         case LightInner: scalar(r.slot)=glm::clamp(v.x,0.f,89.f); return;

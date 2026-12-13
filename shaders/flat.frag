@@ -157,6 +157,22 @@ float cloudField(vec2 p){
     v+=.13*noise2(p);p=roll*p+7.82;
     return v+.06*noise2(p);
 }
+float air(uint k){return uintBitsToFloat(pixels[15u+16u*pixels[10]+k]);}
+vec3 fogColor(float day){
+    return mix(vec3(.016,.029,.075),vec3(.59,.76,.96),day);
+}
+vec3 fogged(vec3 lit){
+    float density=air(2u),heightDensity=air(4u);
+    if(density<=0. && heightDensity<=0.)return lit;
+    vec3 eye=fetch3(4u);
+    float falloff=air(5u),base=air(3u);
+    // Integral of exp(-k*y) along the view ray, including horizontal rays.
+    float a=clamp((base-eye.y)*falloff,-14.,14.);
+    float b=clamp((base-world.y)*falloff,-14.,14.);
+    float mean=abs(a-b)<.001?exp(a):(exp(b)-exp(a))/(b-a);
+    float optical=length(world-eye)*(density+heightDensity*mean);
+    return mix(lit,fogColor(air(6u)),1.-exp(-optical));
+}
 vec3 skyColor(vec3 ray,float hour,float clouds){
     float angle=(hour-6.)*0.261799388;
     float height=sin(angle);
@@ -171,16 +187,28 @@ vec3 skyColor(vec3 ray,float hour,float clouds){
     top=mix(top,vec3(.244,.2,.447),dusk*.82);
     vec3 sky=mix(horizon,top,1.-exp(-y*3.4));
     sky+=vec3(.92,.63,.3)*(.16+.27*dusk)*pow(glow,16.)*smoothstep(-.18,.05,height);
-    sky+=vec3(1.,.88,.5)*smoothstep(.9992,.9996,glow)*smoothstep(-.12,.06,height);
+    // Approximate single Rayleigh and forward Mie scattering along an air mass.
+    float mass=1./sqrt(y*y+.035);
+    float haze=air(1u);
+    vec3 beta=vec3(.048,.108,.24);
+    vec3 transmittance=exp(-(beta+vec3(.035)*haze)*mass);
+    float rayleigh=.75*(1.+glow*glow);
+    float g=.76;
+    float mie=(1.-g*g)/pow(max(1.+g*g-2.*g*glow,.01),1.5);
+    vec3 sunColor=exp(-beta*max(0.,1./max(height+.1,.085)-1.));
+    sky=sky*transmittance+(1.-transmittance)*((.23+.6*day)*rayleigh+
+        .067*mie*haze*sunColor*day);
+    sky+=sunColor*3.*smoothstep(.99996,.999995,glow)*smoothstep(-.04,.02,height);
     float night=1.-smoothstep(-.45,-.04,height);
     vec2 stars=ray.xz/(1.+max(0.,ray.y))*440.;
     float sparkle=hash21(floor(stars));
     sky+=night*vec3(.82,.89,1.)*smoothstep(.992,1.,sparkle)*(1.-smoothstep(.06,.38,length(fract(stars)-.5)))*smoothstep(.02,.2,y);
-    vec3 moon=normalize(vec3(-.42,.278,-1.));
+    vec3 moon=normalize(vec3(-.55*cos(angle)-.22,-.65*height,-1.));
     float m=max(dot(ray,moon),0.);
     sky+=night*vec3(.7,.82,1.)*(.23*pow(m,75.)+.88*smoothstep(.99925,.99952,m));
+    sky+=night*.18*pow(m,430.)+night*.22*smoothstep(.99935,.99965,m)*noise2(ray.xy*150.);
     if(ray.y>0. && clouds>0.){
-        vec2 p=ray.xz/(y+.10)*1.48+vec2(4.5,2.1);
+        vec2 p=ray.xz/(y+.10)*1.48+vec2(4.5,2.1)+air(0u)*vec2(1.,.37);
         float density=cloudField(p);
         float cut=.79-.56*clouds;
         float cover=smoothstep(cut-.08,cut+.07,density)*smoothstep(0.,.135,y)*smoothstep(0.,.16,clouds);
@@ -220,6 +248,7 @@ void main(){
         vec2 rm=surface*vec2(texture(maps[3],uv).r,texture(maps[2],uv).r);
         vec3 lit=surface.x<0.?base:shade(base,n,rm,texture(maps[4],uv).r);
         lit+=decodeSRGB(glow.rgb)*glow.w*texture(maps[5],uv).rgb;
+        if(surface.x>=0.)lit=fogged(lit);
         outColor=vec4(linearTarget?lit:encodeSRGB(lit),options.w>0.?texel.a*options.x:1.);
         return;
     }else
@@ -245,10 +274,18 @@ void main(){
 #endif
     }
     if(surface.x < -1.5){
+#ifdef VULKAN
+        float power=uintBitsToFloat(pixels[14]);
+        if(power>0.){
+            vec3 env=probe(unit(world),0.)*power;
+            outColor=vec4(linearTarget?env:encodeSRGB(env),1.);
+            return;
+        }
+#endif
         rgb=skyColor(unit(world),tint.x,tint.y);
     }
 #ifdef VULKAN
-    if(linearTarget)rgb=decodeSRGB(rgb);
+    if(linearTarget){outColor=vec4(decodeSRGB(rgb),1.);return;}
 #endif
     outColor=vec4(clamp(rgb,0.0,1.0),1.0);
 }

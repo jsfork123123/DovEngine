@@ -154,7 +154,7 @@ void Editor::toolbar() {
     action(file, "Import asset…", QKeySequence("Ctrl+I"), [this] {
         auto file = QFileDialog::getOpenFileName(this, "Import asset", {},
                                                  "Assets (*.obj *.stl *.glb *.gltf *.fbx *.3ds *.ply *.dae "
-                                                 "*.png *.jpg *.jpeg *.tga *.bmp *.ppm *.dovscript)");
+                                                 "*.png *.jpg *.jpeg *.tga *.bmp *.ppm *.hdr *.dovscript)");
         if (!file.isEmpty())
             importAsset(pathOf(file));
     });
@@ -218,7 +218,7 @@ void Editor::toolbar() {
     auto icon = label("");
     icon->setPixmap(logo().pixmap(28, 28));
     tools->addWidget(icon);
-    tools->addWidget(label("DovEngine  0.2.13", "brand"));
+    tools->addWidget(label("DovEngine  0.2.14", "brand"));
     tools->addSeparator();
     auto group = new QActionGroup(this);
     int index = 0;
@@ -338,7 +338,7 @@ void Editor::panels() {
             auto file =
                 QFileDialog::getOpenFileName(this, "Import asset", {},
                                              "Assets (*.obj *.stl *.glb *.gltf *.fbx *.3ds *.ply "
-                                             "*.dae *.png *.jpg *.jpeg *.tga *.bmp *.ppm *.dovscript)");
+                                             "*.dae *.png *.jpg *.jpeg *.tga *.bmp *.ppm *.hdr *.dovscript)");
             if (!file.isEmpty())
                 importAsset(pathOf(file));
         });
@@ -488,7 +488,7 @@ void Editor::importAsset(const fs::path &file) {
                                      4500);
         return;
     }
-    const QStringList images{".png", ".jpg", ".jpeg", ".tga", ".bmp", ".ppm"};
+    const QStringList images{".png", ".jpg", ".jpeg", ".tga", ".bmp", ".ppm", ".hdr"};
     const QStringList formats{".obj", ".stl", ".gltf", ".glb", ".fbx", ".dae", ".3ds", ".ply"};
     bool image = images.contains(ext);
     if (!image && !formats.contains(ext))

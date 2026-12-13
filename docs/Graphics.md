@@ -63,3 +63,11 @@ Add a Post Processing Volume to an object. Volumes apply globally in scene order
 This first forward renderer uses single-pass bloom and disk defocus. SSAO and reflections reconstruct geometry from on-screen depth (sample zero for MSAA). SSR is a global screen-space approximation, without per-material roughness or offscreen hits. Motion blur reprojects the previous camera transform, without independent object velocities.
 
 28 tests passed with synchronization validation on Linux software Vulkan. An emissive cube and sphere over a plane produced measured image differences for each of the nine effects, with exact restoration on volume disable. The test also covers volume saving, duplication, deletion and MSAA with effects. Windows x64 cross-build and import checks passed.
+
+## 0.2.14 · Atmosphere
+
+Camera Inspector controls wind, haze, distance and height fog and optional sun synchronization. The latter follows sky.hour on the first enabled directional light, or creates a virtual sun for rendering only. Turning this off keeps authored light transforms. Clouds advance during simulation. The procedural sky combines approximate single scattering, a forward aerosol lobe, a sun disc, moon and stars. A Radiance .hdr environment in Scene Lighting can replace the procedural background and illuminate surfaces.
+
+DovScript supports sky.wind, sky.haze, sky.fog, sky.heightFog, sky.fogBase, sky.falloff and sky.syncSun alongside sky.hour and sky.clouds. Set fog and heightFog to zero to disable them.
+
+29 tests passed on Linux software Vulkan with synchronization validation, including a known 4.0 radiance input, cloud displacement, haze, synchronized day and night, both fog models, scene round trips and DovScript. Windows x64 cross-build and import checks passed.

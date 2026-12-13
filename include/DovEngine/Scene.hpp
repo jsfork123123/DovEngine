@@ -65,7 +65,13 @@ struct PostSettings {
         return bloom>0 || contrast!=1 || saturation!=1 || vignette>0 || ssao>0 || dof>0 || blur>0 || ssr>0 || grade!=Vec3(1);
     }
 };
+struct Atmosphere {
+    float wind=.025f,haze=1,fog=0,base=0,height=0,falloff=.2f;
+    bool sync=false;
+    float phase=0;
+};
 struct Scene {
+    Atmosphere air;
     std::map<Id,PostSettings> volumes;
     PostSettings post;
     ShadowSettings shadows;

@@ -20,12 +20,17 @@ inline Assets::Texture reduce(const Assets::Texture &src, bool srgb) {
     }();
     int w = std::max(1, src.width / 2), h = std::max(1, src.height / 2);
     Assets::Texture out{w, h, std::vector<uint32_t>(w * h)};
+    if (!src.radiance.empty())
+        out.radiance.resize(w * h);
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
+            glm::vec4 light(0);
             float sum[4]{};
             int count = 0;
             for (int j = y * src.height / h; j < (y + 1) * src.height / h; j++)
                 for (int i = x * src.width / w; i < (x + 1) * src.width / w; i++) {
+                    if (!src.radiance.empty())
+                        light += src.radiance[j * src.width + i];
                     uint32_t p = src.rgba[j * src.width + i];
                     for (int k = 0; k < 4; k++) {
                         auto byte = (p >> (k * 8)) & 255;
@@ -33,6 +38,8 @@ inline Assets::Texture reduce(const Assets::Texture &src, bool srgb) {
                     }
                     ++count;
                 }
+            if (count && !out.radiance.empty())
+                out.radiance[y * w + x] = light / float(count);
             for (int k = 0; k < 4; k++) {
                 float v = sum[k] / count;
                 if (srgb && k < 3)

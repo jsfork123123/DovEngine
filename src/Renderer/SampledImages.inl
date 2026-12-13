@@ -89,11 +89,17 @@ VkDescriptorImageInfo sample(const TextureKey &key, VkCommandBuffer cmd) {
     VkFormat bcFormat = key.srgb ? VK_FORMAT_BC1_RGB_SRGB_BLOCK : VK_FORMAT_BC1_RGB_UNORM_BLOCK;
     VkFormatProperties support{};
     vkGetPhysicalDeviceFormatProperties(gpu, bcFormat, &support);
+    VkFormatProperties floatSupport{};
+    vkGetPhysicalDeviceFormatProperties(gpu, VK_FORMAT_R16G16B16A16_SFLOAT, &floatSupport);
+    bool hdrTexture = !src->radiance.empty() && (floatSupport.optimalTilingFeatures &
+                                                 VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
     bool compressed =
-        opt.compress && enabled.textureCompressionBC &&
+        !hdrTexture && opt.compress && enabled.textureCompressionBC &&
         (support.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) &&
         std::all_of(src->rgba.begin(), src->rgba.end(), [](auto p) { return (p >> 24) == 255; });
-    auto format = compressed ? bcFormat : (key.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
+    auto format = hdrTexture   ? VK_FORMAT_R16G16B16A16_SFLOAT
+                  : compressed ? bcFormat
+                               : (key.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM);
     std::vector<VkBufferImageCopy> regions;
     VkDeviceSize total = 0;
     for (int w = src->width, h = src->height;; w = std::max(1, w / 2), h = std::max(1, h / 2)) {
@@ -102,7 +108,7 @@ VkDescriptorImageInfo sample(const TextureKey &key, VkCommandBuffer cmd) {
         region.bufferOffset = total;
         region.imageExtent = {uint32_t(w), uint32_t(h), 1};
         regions.push_back(region);
-        total += compressed ? ((w + 3) / 4) * ((h + 3) / 4) * 8 : w * h * 4;
+        total += compressed ? ((w + 3) / 4) * ((h + 3) / 4) * 8 : w * h * (hdrTexture ? 8 : 4);
         if (w == 1 && h == 1)
             break;
     }
@@ -130,7 +136,12 @@ VkDescriptorImageInfo sample(const TextureKey &key, VkCommandBuffer cmd) {
     buffer(s.staging, total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     for (auto &region : regions) {
         auto dest = static_cast<uint32_t *>(s.staging.mapped) + region.bufferOffset / 4;
-        if (compressed)
+        if (hdrTexture) {
+            for (auto v : src->radiance) {
+                *dest++ = glm::packHalf2x16(glm::vec2(v));
+                *dest++ = glm::packHalf2x16(glm::vec2(v.z, v.w));
+            }
+        } else if (compressed)
             Mip::bc1(*src, dest);
         else
             std::memcpy(dest, src->rgba.data(), src->rgba.size() * 4);
