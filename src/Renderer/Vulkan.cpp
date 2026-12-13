@@ -12,6 +12,7 @@ using xcb_visualid_t = uint32_t;
 #include <vulkan/vulkan_xcb.h>
 #endif
 #include "Shaders.hpp"
+#include "MipChain.hpp"
 #include <cstring>
 #include <algorithm>
 #include <array>
@@ -235,7 +236,9 @@ class Vulkan final : public DovRHI {
         m.pCode = code.data();
         VK_OK(vkCreateShaderModule(dev, &m, nullptr, &shader));
     }
+#include "SampledImages.inl"
     void makeTextures() {
+        initImages();
         VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
                                              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
         VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
@@ -337,8 +340,9 @@ class Vulkan final : public DovRHI {
         dy.pDynamicStates = dyn;
         VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Mat4)};
         VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        pl.setLayoutCount = 1;
-        pl.pSetLayouts = &setLayout;
+        VkDescriptorSetLayout layouts[]{setLayout, sampledLayout};
+        pl.setLayoutCount = 2;
+        pl.pSetLayouts = layouts;
         pl.pushConstantRangeCount = 1;
         pl.pPushConstantRanges = &range;
         VK_OK(vkCreatePipelineLayout(dev, &pl, nullptr, &layout));
@@ -497,6 +501,7 @@ class Vulkan final : public DovRHI {
             vkDestroyCommandPool(dev, pool, nullptr);
             vkDestroyPipeline(dev, pipeline, nullptr);
             vkDestroyPipelineLayout(dev, layout, nullptr);
+            closeImages();
             vkDestroyDescriptorPool(dev, descriptors, nullptr);
             vkDestroyDescriptorSetLayout(dev, setLayout, nullptr);
             vkDestroyShaderModule(dev, vs, nullptr);
@@ -615,6 +620,12 @@ class Vulkan final : public DovRHI {
         q.queueCount = 1;
         q.pQueuePriorities = &priority;
         VkDeviceCreateInfo d{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+        VkPhysicalDeviceFeatures available{};
+        vkGetPhysicalDeviceFeatures(gpu, &available);
+        vkGetPhysicalDeviceProperties(gpu, &properties);
+        enabled.samplerAnisotropy = available.samplerAnisotropy;
+        enabled.textureCompressionBC = available.textureCompressionBC;
+        d.pEnabledFeatures = &enabled;
         d.queueCreateInfoCount = 1;
         d.pQueueCreateInfos = &q;
         const char *extension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
@@ -690,6 +701,7 @@ class Vulkan final : public DovRHI {
                 release(g.staging);
         }
         slot.retained.clear();
+        retireImages();
         for (auto it = cache.begin(); it != cache.end();) {
             if (it->second.source.expired()) {
                 release(it->second.data);
@@ -728,10 +740,12 @@ class Vulkan final : public DovRHI {
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         VK_OK(vkBeginCommandBuffer(cmd, &begin));
+        auto fallback = sample({}, cmd);
         stats.drawCalls = 0;
         for (auto &batch : f.batches) {
             slot.retained.push_back(batch.mesh);
             ensureMesh(batch.mesh, cmd);
+            sample(batch.texture, cmd);
         }
         VkClearValue cv[2]{};
         cv[0].color = {{f.clear.x, f.clear.y, f.clear.z, 1}};
@@ -756,6 +770,9 @@ class Vulkan final : public DovRHI {
             uint32_t first = 1;
             for (auto &batch : f.batches) {
                 auto &g = cache.at(batch.mesh.get());
+                auto binding = samples.at(batch.texture).set;
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &binding, 0,
+                                        nullptr);
                 vkCmdBindVertexBuffers(cmd, 0, 1, &g.data.handle, &offset);
                 vkCmdBindIndexBuffer(cmd, g.data.handle, g.offset, VK_INDEX_TYPE_UINT32);
                 vkCmdDrawIndexed(cmd, uint32_t(batch.mesh->indices.size()), uint32_t(batch.instances.size()),
@@ -764,6 +781,8 @@ class Vulkan final : public DovRHI {
                 ++stats.drawCalls;
             }
             if (!f.vertices.empty()) {
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &fallback, 0,
+                                        nullptr);
                 vkCmdBindVertexBuffers(cmd, 0, 1, &slot.upload.handle, &offset);
                 vkCmdDraw(cmd, uint32_t(f.vertices.size()), 1, 0, 0);
                 ++stats.drawCalls;

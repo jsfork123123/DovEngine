@@ -21,9 +21,16 @@ struct Instance {
     glm::uvec3 info{};
     glm::vec2 surface{-10, 0}; // -10 selects the per-vertex stream (grid, sky, diagnostics).
 };
+struct TextureKey {
+    std::string file;
+    Sampling sampling;
+    bool srgb = true;
+    auto operator<=>(const TextureKey &) const = default;
+};
 struct Batch {
     std::shared_ptr<const IndexedMesh> mesh;
     std::vector<Instance> instances;
+    TextureKey texture;
 };
 struct Surface {
     SDL_Window *window{};
@@ -31,6 +38,9 @@ struct Surface {
     void *connection{};
 };
 struct RenderStats {
+    uint64_t imageUploads{}, compressedUploads{};
+    uint32_t mipLevels{}, textureSize{};
+    float anisotropy{};
     uint64_t frames{}, uploads{}, uploadedBytes{}, readbacks{}, rebuilds{}, drawCalls{};
 };
 struct Frame {

@@ -8,6 +8,12 @@ layout(location=5) flat in vec2 surface;
 layout(location=0) out vec4 outColor;
 layout(std430,binding=0) readonly buffer Atlas { uint pixels[]; };
 
+#ifdef VULKAN
+layout(set=1,binding=0) uniform sampler2D albedoMap;
+vec3 encodeSRGB(vec3 c){
+    return mix(12.92*c,1.055*pow(max(c,vec3(0)),vec3(1./2.4))-.055,greaterThan(c,vec3(.0031308)));
+}
+#endif
 vec3 fetch3(uint i){
     return uintBitsToFloat(uvec3(pixels[i],pixels[i+1u],pixels[i+2u]));
 }
@@ -107,6 +113,13 @@ vec3 skyColor(vec3 ray,float hour,float clouds){
 }
 void main(){
     vec4 texel=vec4(1.0);
+#ifdef VULKAN
+    if(info.x==0xffffffffu){
+        texel=texture(albedoMap,uv);
+        texel.rgb=encodeSRGB(texel.rgb);
+        if(texel.a<.5)discard;
+    }else
+#endif
     if(info.y!=0u){
         uvec2 p=uvec2(clamp(uv,vec2(0),vec2(1))*vec2(info.yz-1u)+0.5);
         texel=unpackUnorm4x8(pixels[info.x+p.y*info.y+p.x]);

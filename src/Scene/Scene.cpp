@@ -134,6 +134,9 @@ std::string Scene::serialize() const {
                 j["mesh"]["roughness"] = m.roughness;
             if (m.metallic != 0)
                 j["mesh"]["metallic"] = m.metallic;
+            auto &sampler=m.sampling;
+            if(sampler!=Sampling{})j["mesh"]["sampling"]={{"filter",sampler.filter},{"wrap",sampler.wrap},
+                {"anisotropy",sampler.anisotropy},{"maxSize",sampler.maxSize},{"compress",sampler.compress}};
             if (!m.texture.empty())
                 j["mesh"]["texture"] = m.texture;
         }
@@ -193,6 +196,15 @@ Scene Scene::parse(std::string_view data) {
             auto &m = j.at("mesh");
             s.meshes[id] = {m.at("shape"), vec(m.at("albedo")), m.value("texture", ""),
                             m.value("roughness", .68f), m.value("metallic", 0.f)};
+            if(m.contains("sampling")){
+                auto &v=m.at("sampling");
+                auto &t=s.meshes[id].sampling;
+                t.filter=std::clamp(v.value("filter",2),0,2);
+                t.wrap=std::clamp(v.value("wrap",0),0,2);
+                t.anisotropy=std::clamp(v.value("anisotropy",1),1,16);
+                t.maxSize=std::clamp(v.value("maxSize",8192),1,8192);
+                t.compress=v.value("compress",false);
+            }
         }
         if (j.contains("camera")) {
             auto &c = j.at("camera");

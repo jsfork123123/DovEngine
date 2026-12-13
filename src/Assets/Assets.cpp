@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cstring>
 #define STB_IMAGE_IMPLEMENTATION
-#define STBI_MAX_DIMENSIONS 4096
+#define STBI_MAX_DIMENSIONS 8192
 #define STBI_NO_STDIO
 #include "stb_image.h"
 namespace Dov::Assets {
@@ -86,16 +86,15 @@ Model decodeModel(const fs::path &path) {
 }
 Texture decodeTexture(const fs::path &path) {
     Texture t;
-    auto data = read(path);
-    int channels = 0;
-    if (data.size() > 64 * 1024 * 1024)
-        throw std::runtime_error("Texture file exceeds 64 MiB");
+    if(fs::file_size(path)>320u*1024*1024)throw std::runtime_error("Texture file exceeds 320 MiB");
+    auto data=read(path);
+    int channels=0;
     std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
         stbi_load_from_memory(reinterpret_cast<const stbi_uc *>(data.data()), int(data.size()), &t.width,
                               &t.height, &channels, 4),
         stbi_image_free);
     if (!pixels)
-        throw std::runtime_error("Unsupported or damaged texture (max 4096 px per dimension)");
+        throw std::runtime_error("Unsupported or damaged texture (max 8192 px per dimension)");
     t.rgba.resize(t.width * t.height);
     std::memcpy(t.rgba.data(), pixels.get(), t.rgba.size() * 4);
     return t;
@@ -126,8 +125,8 @@ std::string importFile(const fs::path &src, bool image) {
         name = uuid().substr(0, 8) + "_" + name;
         dest = location(name, image);
     }
-    if (!fs::is_regular_file(src) || fs::file_size(src) > 128 * 1024 * 1024)
-        throw std::runtime_error("Invalid asset file");
+    if (!fs::is_regular_file(src) || fs::file_size(src) > (image?320u:128u) * 1024 * 1024)
+        throw std::runtime_error("Invalid or oversized asset file");
     auto copy = [&] {
         if (!fs::exists(dest)) {
             fs::create_directories(dest.parent_path());

@@ -11,11 +11,17 @@ struct Object {
     bool active = true;
     Transform transform;
 };
+struct Sampling {
+    int filter = 2, wrap = 0, anisotropy = 1, maxSize = 8192;
+    bool compress = false;
+    auto operator<=>(const Sampling &) const = default;
+};
 struct Mesh {
     std::string shape = "Cube";
     Vec3 albedo{0.16f, 0.76f, 0.88f};
     std::string texture;
     float roughness = .68f, metallic = 0;
+    Sampling sampling;
 };
 struct Collision {
     bool enabled = true;

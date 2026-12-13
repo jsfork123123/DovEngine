@@ -51,6 +51,7 @@ class Viewport final : public QWidget {
     std::function<void(QString)> stats;
     explicit Viewport(Scene &scene);
     void initialize(const std::string &api, bool testing);
+    bool usesVulkan() const { return rhi->indexed(); }
     std::string device() const { return rhi->device(); }
     Script::Keys input() const;
     glm::vec2 takeMouseDelta();

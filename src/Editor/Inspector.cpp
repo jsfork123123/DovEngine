@@ -148,6 +148,35 @@ void Editor::inspect() {
             number(metal, m.metallic, 0, 1, .05);
         }
         if (!m.texture.empty()) {
+            if (view->usesVulkan()) {
+                auto choice = [&](QString text, QStringList options, int current, auto apply) {
+                    auto line = row();
+                    line->addWidget(label(text, "muted"));
+                    auto combo = new QComboBox;
+                    combo->addItems(options);
+                    combo->setCurrentIndex(current);
+                    line->addWidget(combo, 1);
+                    connect(combo, &QComboBox::activated, this, [this, id, apply](int i) {
+                        apply(scene.meshes.at(id).sampling, i);
+                        commit(false);
+                    });
+                };
+                auto &t = m.sampling;
+                choice("Filter", {"Nearest", "Bilinear", "Trilinear"}, t.filter,
+                       [](Sampling &s, int i) { s.filter = i; });
+                choice("Wrap", {"Clamp", "Repeat", "Mirror"}, t.wrap, [](Sampling &s, int i) { s.wrap = i; });
+                choice("Anisotropy", {"1x", "2x", "4x", "8x", "16x"}, int(std::log2(t.anisotropy)),
+                       [](Sampling &s, int i) { s.anisotropy = 1 << i; });
+                choice("Max size", {"256", "512", "1024", "2048", "4096", "8192"},
+                       int(std::log2(t.maxSize)) - 8, [](Sampling &s, int i) { s.maxSize = 256 << i; });
+                auto bc = new QCheckBox("BC1 for opaque textures");
+                bc->setChecked(t.compress);
+                layout->addWidget(bc);
+                connect(bc, &QCheckBox::toggled, this, [this, id](bool b) {
+                    scene.meshes.at(id).sampling.compress = b;
+                    commit(false);
+                });
+            }
             auto tex = row();
             auto name = label(q(m.texture), "muted");
             name->setWordWrap(true);
@@ -226,7 +255,8 @@ void Editor::inspect() {
             scene.collisions.at(id).enabled = value;
             commit(false);
         });
-        auto hint = label("Unit box scaled by Transform. Blocks movement of other Collision objects.", "muted");
+        auto hint =
+            label("Unit box scaled by Transform. Blocks movement of other Collision objects.", "muted");
         hint->setWordWrap(true);
         layout->addWidget(hint);
     }
@@ -239,7 +269,8 @@ void Editor::inspect() {
                 section("DOVSCRIPT", [this, id, index] {
                     auto &list = scene.scripts.at(id);
                     list.erase(list.begin() + index);
-                    if (list.empty()) scene.scripts.erase(id);
+                    if (list.empty())
+                        scene.scripts.erase(id);
                 });
             auto line = row();
             auto on = new QCheckBox(q(script.file));
@@ -250,8 +281,9 @@ void Editor::inspect() {
                 scene.scripts.at(id)[index].enabled = b;
                 commit(false);
             });
-            auto edit =
-                button("Edit", [this, id, index] { guard(this, [&] { openScript(id, scene.scripts.at(id)[index].file); }); });
+            auto edit = button("Edit", [this, id, index] {
+                guard(this, [&] { openScript(id, scene.scripts.at(id)[index].file); });
+            });
             edit->setEnabled(!playing);
             line->addWidget(edit);
             try {
@@ -270,10 +302,11 @@ void Editor::inspect() {
                     box->setEnabled(!playing);
                     box->setValue(script.values.contains(key) ? script.values.at(key) : def);
                     h->addWidget(box, 1);
-                    connect(box, &QDoubleSpinBox::valueChanged, this, [this, id, index, field = key](double v) {
-                        scene.scripts.at(id)[index].values[field] = float(v);
-                        commit(false);
-                    });
+                    connect(box, &QDoubleSpinBox::valueChanged, this,
+                            [this, id, index, field = key](double v) {
+                                scene.scripts.at(id)[index].values[field] = float(v);
+                                commit(false);
+                            });
                 }
             } catch (std::exception &e) {
                 auto error = label(QString::fromUtf8(e.what()));
@@ -308,48 +341,51 @@ void Editor::inspect() {
         choices << "Directional Light";
     if (!choices.isEmpty()) {
         layout->addSpacing(7);
-        layout->addWidget(button("+  Add component", [this, id, choices] {
-            QDialog d(this);
-            d.setWindowTitle("Add component");
-            auto l = new QVBoxLayout(&d);
-            auto text = new QLineEdit;
-            text->setPlaceholderText("Search components");
-            l->addWidget(text);
-            auto list = new QListWidget;
-            list->addItems(choices);
-            list->setCurrentRow(0);
-            l->addWidget(list);
-            connect(text, &QLineEdit::textChanged, &d, [list](QString s) {
-                list->setCurrentRow(-1);
-                for (int i = 0; i < list->count(); i++) {
-                    auto it = list->item(i);
-                    it->setHidden(!it->text().contains(s, Qt::CaseInsensitive));
-                    if (!it->isHidden() && list->currentRow() < 0)
-                        list->setCurrentItem(it);
+        layout->addWidget(button(
+            "+  Add component",
+            [this, id, choices] {
+                QDialog d(this);
+                d.setWindowTitle("Add component");
+                auto l = new QVBoxLayout(&d);
+                auto text = new QLineEdit;
+                text->setPlaceholderText("Search components");
+                l->addWidget(text);
+                auto list = new QListWidget;
+                list->addItems(choices);
+                list->setCurrentRow(0);
+                l->addWidget(list);
+                connect(text, &QLineEdit::textChanged, &d, [list](QString s) {
+                    list->setCurrentRow(-1);
+                    for (int i = 0; i < list->count(); i++) {
+                        auto it = list->item(i);
+                        it->setHidden(!it->text().contains(s, Qt::CaseInsensitive));
+                        if (!it->isHidden() && list->currentRow() < 0)
+                            list->setCurrentItem(it);
+                    }
+                });
+                connect(list, &QListWidget::itemDoubleClicked, &d, &QDialog::accept);
+                connect(text, &QLineEdit::returnPressed, &d, &QDialog::accept);
+                l->addWidget(button("Add", [&d] { d.accept(); }, "primary"));
+                if (d.exec() != QDialog::Accepted || !list->currentItem())
+                    return;
+                auto k = list->currentItem()->text();
+                if (k == "DovScript") {
+                    guard(this, [&] { openScript(id); });
+                    return;
                 }
-            });
-            connect(list, &QListWidget::itemDoubleClicked, &d, &QDialog::accept);
-            connect(text, &QLineEdit::returnPressed, &d, &QDialog::accept);
-            l->addWidget(button("Add", [&d] { d.accept(); }, "primary"));
-            if (d.exec() != QDialog::Accepted || !list->currentItem())
-                return;
-            auto k = list->currentItem()->text();
-            if (k == "DovScript") {
-                guard(this, [&] { openScript(id); });
-                return;
-            }
-            if (k == "Collision")
-                scene.collisions[id] = {};
-            else if (k == "Spin")
-                scene.spins[id] = {};
-            else if (k == "Camera")
-                scene.cameras[id] = {};
-            else if (k == "Directional Light")
-                scene.lights[id] = {};
-            else
-                scene.meshes[id] = {};
-            commit();
-        }, "primary"));
+                if (k == "Collision")
+                    scene.collisions[id] = {};
+                else if (k == "Spin")
+                    scene.spins[id] = {};
+                else if (k == "Camera")
+                    scene.cameras[id] = {};
+                else if (k == "Directional Light")
+                    scene.lights[id] = {};
+                else
+                    scene.meshes[id] = {};
+                commit();
+            },
+            "primary"));
     }
     layout->addStretch();
     auto uuid = label("ID    " + q(id.substr(0, 8)), "muted");

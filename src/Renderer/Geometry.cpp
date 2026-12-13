@@ -140,7 +140,7 @@ static std::shared_ptr<const IndexedMesh> indexedMesh(const Mesh &mesh) {
     return meshes[mesh.shape] = data;
 }
 Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect, bool grid, bool indexed) {
-    std::unordered_map<const IndexedMesh *, size_t> groups;
+    std::map<std::pair<const IndexedMesh *, TextureKey>, size_t> groups;
     std::map<std::string, glm::uvec3> textures;
     Frame f;
     f.vp = cam.vp(world, aspect);
@@ -193,7 +193,11 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
         }
         ++f.visible;
         glm::uvec3 range{};
-        if (!mesh.texture.empty()) {
+        if (indexed && !mesh.texture.empty()) {
+            Assets::texture(mesh.texture);
+            range.x = ~0u;
+        }
+        if (!indexed && !mesh.texture.empty()) {
             if (!textures.contains(mesh.texture)) {
                 auto &tex = Assets::texture(mesh.texture);
                 if (tex.rgba.size() + f.texels.size() > 32 * 1024 * 1024)
@@ -211,9 +215,10 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
         if (mesh.shape == "Sprite" || mesh.shape == "Triangle")
             material.x = -1;
         if (indexed) {
-            auto [it, added] = groups.try_emplace(data.get(), f.batches.size());
+            TextureKey key{mesh.texture, mesh.sampling};
+            auto [it, added] = groups.try_emplace(std::make_pair(data.get(), key), f.batches.size());
             if (added)
-                f.batches.push_back({data, {}});
+                f.batches.push_back({data, {}, key});
             f.batches[it->second].instances.push_back({model, mesh.albedo, range, material});
         } else {
             auto basis = glm::mat3(model);

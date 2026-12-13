@@ -11,3 +11,11 @@ Geometry is keyed by shape and asset revision. Indexed vertices preserve UV seam
 Configure with -DDOV_WSI_TESTS=ON. Set DOV_VALIDATION=1 and VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT before ctest --output-on-failure. A Vulkan surface is required for these additional tests. For Linux software runs use SDL_VIDEO_DRIVER=offscreen with VK_EXT_headless_surface and QT_QPA_PLATFORM=offscreen. Inspect the complete test log for validation errors.
 
 The Linux Mesa software run passed 22 tests including three scenes with 10 frames each, two swapchain generations and zero readbacks per scene. Five visible cubes shared one indexed draw. Updating a transform transferred 576 bytes and no mesh data. The reference comparison found no channel difference above two levels. Windows x64 cross-build and DLL import checks passed. Native Win32 and XCB presentation, editor overlay interaction and physical GPU timings still need hardware testing.
+
+## 0.2.7 · Texture sampling
+
+Assign a texture to a mesh in a Vulkan project. The Inspector stores the filter (nearest, bilinear, trilinear), wrapping (clamp, repeat, mirror), maximum edge and requested anisotropy in the scene. The device clamps anisotropy to its supported limit. Nearest keeps level zero. Bilinear chooses the nearest mip level and trilinear interpolates between levels. Mips are averaged in linear space on first upload. The optional in-house BC1 encoder handles opaque maps on BC-capable hardware. Alpha and incompatible formats keep RGBA8.
+
+The indexed path samples device-local images through combined image/sampler descriptors. The legacy OpenGL and expanded diagnostic stream still use the old atlas. Texture loading and mip creation are synchronous. Large maps need space for decoding, staging and GPU storage. A lower max size reduces GPU storage but the source is still decoded in full.
+
+23 Linux tests passed, including Vulkan sampling, wrapping, linear-light filtering, mip and cache checks. The software Vulkan driver reported 16x and one BC1 upload. A separate 8192 × 8192 RLE TGA smoke test presented seven frames across two swapchains with zero readbacks. Windows x64 cross-build and import checks passed.
