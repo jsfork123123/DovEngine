@@ -92,7 +92,8 @@ class Vulkan final : public DovRHI {
     VkExtent2D extent{};
     VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
     VkColorSpaceKHR space{};
-    bool dirty = true, failed = false;
+    bool dirty = true, checkExtent = false, failed = false;
+    VkSurfaceTransformFlagBitsKHR surfaceTransform{};
     RenderStats stats{};
     std::vector<Instance> packed;
 
@@ -480,11 +481,14 @@ class Vulkan final : public DovRHI {
         }
         if (!size.width || !size.height)
             return false;
-        if (!dirty && size.width == extent.width && size.height == extent.height)
+        // SUBOPTIMAL still permits presentation, and may persist indefinitely.
+        // Recheck the surface without tearing down a usable swapchain every frame.
+        checkExtent = false;
+        if (!dirty && size.width == extent.width && size.height == extent.height &&
+            caps.currentTransform == surfaceTransform)
             return true;
         dirty = true;
         VK_OK(vkDeviceWaitIdle(dev));
-        clearSwapchain();
         VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
         ci.surface = surface;
         ci.minImageCount = caps.minImageCount + 1;
@@ -513,10 +517,16 @@ class Vulkan final : public DovRHI {
         }
         stats.vsync = ci.presentMode == VK_PRESENT_MODE_FIFO_KHR;
         ci.clipped = VK_TRUE;
-        auto r = vkCreateSwapchainKHR(dev, &ci, nullptr, &swapchain);
+        ci.oldSwapchain = swapchain;
+        VkSwapchainKHR next{};
+        auto r = vkCreateSwapchainKHR(dev, &ci, nullptr, &next);
+        // The old chain is retired by vkCreateSwapchainKHR even on failure.
+        clearSwapchain();
         if (r == VK_ERROR_OUT_OF_DATE_KHR)
             return false;
         VK_OK(r);
+        swapchain = next;
+        surfaceTransform = caps.currentTransform;
         uint32_t count = 0;
         VK_OK(vkGetSwapchainImagesKHR(dev, swapchain, &count, nullptr));
         std::vector<VkImage> images(count);
@@ -808,7 +818,7 @@ class Vulkan final : public DovRHI {
         }
         uint32_t idx = 0;
         if (display) {
-            if (dirty || w != int(extent.width) || h != int(extent.height)) {
+            if (dirty || checkExtent || w != int(extent.width) || h != int(extent.height)) {
                 if (!rebuild(w, h))
                     return;
             }
@@ -818,7 +828,7 @@ class Vulkan final : public DovRHI {
                 return;
             }
             if (r == VK_SUBOPTIMAL_KHR)
-                dirty = true;
+                checkExtent = true;
             else
                 VK_OK(r);
             w = int(extent.width);
@@ -981,8 +991,10 @@ class Vulkan final : public DovRHI {
             present.pSwapchains = &swapchain;
             present.pImageIndices = &idx;
             auto r = vkQueuePresentKHR(queue, &present);
-            if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
+            if (r == VK_ERROR_OUT_OF_DATE_KHR)
                 dirty = true;
+            else if (r == VK_SUBOPTIMAL_KHR)
+                checkExtent = true;
             else
                 VK_OK(r);
 

@@ -10,6 +10,10 @@ namespace Dov {
 class Viewport final : public QWidget {
     std::unique_ptr<DovRHI> rhi;
     QImage overlay;
+    bool retryPending = false;
+#ifdef Q_OS_WIN
+    bool nativeEvent(const QByteArray &type, void *message, qintptr *result) override;
+#endif
     QPaintEngine *paintEngine() const override {
         return testAttribute(Qt::WA_PaintOnScreen) ? nullptr : QWidget::paintEngine();
     }

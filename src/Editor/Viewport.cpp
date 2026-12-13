@@ -1,5 +1,9 @@
 #include "Viewport.hpp"
 #include <QMouseEvent>
+#include <QTimer>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QWheelEvent>
@@ -93,6 +97,17 @@ void Viewport::gizmo(QPainter &p) {
     p.setBrush(Qt::white);
     p.drawEllipse(center, 4, 4);
 }
+#ifdef Q_OS_WIN
+bool Viewport::nativeEvent(const QByteArray &type, void *message, qintptr *result) {
+    // The swapchain clears and presents the entire child window. An intervening
+    // GDI erase exposes the background before the next Vulkan frame is ready.
+    if (rhi && rhi->presenting() && static_cast<MSG *>(message)->message == WM_ERASEBKGND) {
+        *result = 1;
+        return true;
+    }
+    return QWidget::nativeEvent(type, message, result);
+}
+#endif
 void Viewport::initialize(const std::string &api, bool testing) {
     if (!testing && api != "OpenGL" && !std::getenv("DOV_OFFSCREEN")) {
         Surface surface;
@@ -171,7 +186,18 @@ void Viewport::paintEvent(QPaintEvent *) {
             p.end();
             addOverlay(f, overlay);
         }
+        auto before = rhi->counters().frames;
         rhi->present(f, pixels.width(), pixels.height());
+        // A static Scene view has no continuous repaint loop. Retry an acquire
+        // skipped during a resize even if the user has stopped dragging.
+        if (rhi->counters().frames == before && !retryPending && !window()->isMinimized()) {
+            retryPending = true;
+            QTimer::singleShot(16, this, [this] {
+                retryPending = false;
+                if (isVisible() && !window()->isMinimized())
+                    update();
+            });
+        }
     };
     handles = false;
     try {
