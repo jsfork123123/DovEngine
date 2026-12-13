@@ -52,6 +52,8 @@ struct RenderStats {
 };
 struct Frame {
     PostSettings post;
+    glm::vec4 projection{}; // Near, far, horizontal and vertical view scale.
+    bool ortho=false;
     std::vector<Batch> batches, casters;
     uint32_t shadowSize=1024;
     std::vector<Mat4> shadowViews;

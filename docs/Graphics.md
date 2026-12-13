@@ -55,3 +55,11 @@ Select a camera and enable HDR in Scene Output. Exposure is measured in stops. O
 The camera output settings select Disabled, FXAA, or 2×, 4× and 8× MSAA. The Game viewport and game runtime use the same choice. Vulkan queries both the color and depth formats, chooses the largest supported sample count up to the request, then falls back to FXAA if necessary. The renderer reports the actual choice. MSAA resolves linear samples before tone mapping. FXAA searches edges using perceptual luminance. TAA is deferred.
 
 27 tests passed under Linux software Vulkan with synchronization validation. A rotated quad produced 0 partially covered pixels with AA disabled, 328 with FXAA and 140 with MSAA 4×. The driver supported 4×, so a 2× request exercised FXAA fallback and 8× selected 4×. Native 2× and 8× paths need hardware coverage. Windows x64 cross-build and import checks passed.
+
+## 0.2.13 · Post Processing Volume
+
+Add a Post Processing Volume to an object. Volumes apply globally in scene order. The last active volume overrides camera output except for AA. Disable the object to bypass it. Zero intensity disables bloom, vignette, SSAO, defocus, camera blur and SSR. White grade tint and unit contrast and saturation are neutral.
+
+This first forward renderer uses single-pass bloom and disk defocus. SSAO and reflections reconstruct geometry from on-screen depth (sample zero for MSAA). SSR is a global screen-space approximation, without per-material roughness or offscreen hits. Motion blur reprojects the previous camera transform, without independent object velocities.
+
+28 tests passed with synchronization validation on Linux software Vulkan. An emissive cube and sphere over a plane produced measured image differences for each of the nine effects, with exact restoration on volume disable. The test also covers volume saving, duplication, deletion and MSAA with effects. Windows x64 cross-build and import checks passed.

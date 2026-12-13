@@ -510,7 +510,43 @@ void Editor::inspect() {
             }
         }
     }
+    if (view->usesVulkan() && scene.volumes.contains(id)) {
+        section("POST PROCESSING VOLUME", [this, id] { scene.volumes.erase(id); });
+        auto &p = scene.volumes.at(id);
+        layout->addWidget(label("Global · last active volume wins", "muted"));
+        auto field = [&](QString title, float &value, double low, double high) {
+            auto line = row();
+            line->addWidget(label(title, "muted"));
+            number(line, value, low, high, .05);
+        };
+        auto toggle = [&](QString title, bool PostSettings::*member) {
+            auto box = new QCheckBox(title);
+            box->setChecked(p.*member);
+            layout->addWidget(box);
+            connect(box, &QCheckBox::toggled, this, [this, id, member](bool b) {
+                scene.volumes.at(id).*member = b;
+                commit(false);
+            });
+        };
+        toggle("HDR", &PostSettings::hdr);
+        toggle("ACES tone mapping (HDR)", &PostSettings::aces);
+        field("Exposure EV (HDR)", p.exposure, -16, 16);
+        field("Bloom", p.bloom, 0, 5);
+        field("Bloom threshold", p.threshold, 0, 32);
+        color("Grade tint", p.grade);
+        field("Contrast", p.contrast, 0, 3);
+        field("Saturation", p.saturation, 0, 3);
+        field("Vignette", p.vignette, 0, 1);
+        field("SSAO", p.ssao, 0, 3);
+        field("AO radius", p.radius, .01, 5);
+        field("Depth of field (px)", p.dof, 0, 16);
+        field("Focus distance", p.focus, .01, 10000);
+        field("Camera motion blur", p.blur, 0, 2);
+        field("Screen reflections", p.ssr, 0, 1);
+    }
     QStringList choices;
+    if (view->usesVulkan() && !scene.volumes.contains(id))
+        choices << "Post Processing Volume";
     if (!playing) {
         choices << "DovScript";
         if (!scene.collisions.contains(id))
@@ -560,6 +596,8 @@ void Editor::inspect() {
                 }
                 if (k == "Collision")
                     scene.collisions[id] = {};
+                else if (k == "Post Processing Volume")
+                    scene.volumes[id] = scene.post;
                 else if (k == "Spin")
                     scene.spins[id] = {};
                 else if (k == "Camera")

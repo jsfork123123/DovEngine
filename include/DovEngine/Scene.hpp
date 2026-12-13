@@ -58,8 +58,15 @@ struct PostSettings {
     bool hdr=false, aces=true;
     float exposure=0;
     int aa=0; // 0 off, 1 FXAA, 2/4/8 MSAA
+    float bloom=0,threshold=1,contrast=1,saturation=1,vignette=0;
+    float ssao=0,radius=.5f,dof=0,focus=6,blur=0,ssr=0;
+    Vec3 grade{1};
+    bool effects() const {
+        return bloom>0 || contrast!=1 || saturation!=1 || vignette>0 || ssao>0 || dof>0 || blur>0 || ssr>0 || grade!=Vec3(1);
+    }
 };
 struct Scene {
+    std::map<Id,PostSettings> volumes;
     PostSettings post;
     ShadowSettings shadows;
     Vec3 ambient{.18f};

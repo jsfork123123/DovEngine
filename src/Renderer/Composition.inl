@@ -17,13 +17,16 @@ VkDescriptorSetLayout screenSet{};
 VkDescriptorPool screenPool{};
 VkSampler screenSampler{};
 VkPipelineLayout screenLayout{};
-VkPipeline screenPipeline{};
+VkPipeline screenPipeline{}, multisampleScreen{};
+VkShaderModule multisampleFS{};
+std::optional<Mat4> lastVP[2];
 VkShaderModule screenVS{}, screenFS{};
 void releaseScreen(Slot &slot) {
     auto &s = slot.screen;
     vkDestroyFramebuffer(dev, s.fb, nullptr);
     release(s.color);
     release(s.multi);
+    release(s.previous);
     release(s.depth);
     s.fb = {};
     s.width = s.height = 0;
@@ -36,6 +39,8 @@ void closeComposition() {
         vkDestroyPipeline(dev, hdr.blend, nullptr);
         vkDestroyRenderPass(dev, hdr.pass, nullptr);
     }
+    vkDestroyPipeline(dev, multisampleScreen, nullptr);
+    vkDestroyShaderModule(dev, multisampleFS, nullptr);
     vkDestroyPipeline(dev, screenPipeline, nullptr);
     vkDestroyShaderModule(dev, screenVS, nullptr);
     vkDestroyShaderModule(dev, screenFS, nullptr);
@@ -139,14 +144,19 @@ void initComposition(VkGraphicsPipelineCreateInfo pc) {
     VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                                          VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    info.bindingCount = 1;
-    info.pBindings = &binding;
+    VkDescriptorSetLayoutBinding bindings[]{
+        binding,
+        {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+    info.bindingCount = 3;
+    info.pBindings = bindings;
     VK_OK(vkCreateDescriptorSetLayout(dev, &info, nullptr, &screenSet));
-    VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2};
+    VkDescriptorPoolSize sizes[]{{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4},
+                                 {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2}};
     VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     poolInfo.maxSets = 2;
-    poolInfo.poolSizeCount = 1;
-    poolInfo.pPoolSizes = &size;
+    poolInfo.poolSizeCount = 2;
+    poolInfo.pPoolSizes = sizes;
     VK_OK(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &screenPool));
     VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     alloc.descriptorPool = screenPool;
@@ -173,6 +183,9 @@ void initComposition(VkGraphicsPipelineCreateInfo pc) {
     pc.pVertexInputState = &vi;
     pc.pDepthStencilState = &ds;
     VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &screenPipeline));
+    module(multisampleFS, Shader::composeMSSpv);
+    shaders[1].module = multisampleFS;
+    VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &multisampleScreen));
 }
 void screenTargets(Slot &slot, uint32_t w, uint32_t h) {
     auto &s = slot.screen;
@@ -202,6 +215,17 @@ void screenTargets(Slot &slot, uint32_t w, uint32_t h) {
     write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     write.pImageInfo = &image;
     vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);
+    VkDescriptorImageInfo depthInfo{shadowSampler, s.depth.view,
+                                    VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+    write.dstBinding = 1;
+    write.pImageInfo = &depthInfo;
+    vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);
+    buffer(s.previous, sizeof(Mat4), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    VkDescriptorBufferInfo previous{s.previous.handle, 0, sizeof(Mat4)};
+    write.dstBinding = 2;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    write.pBufferInfo = &previous;
+    vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);
     s.width = w;
     s.height = h;
 }
@@ -212,11 +236,18 @@ void composite(Slot &slot, const Frame &frame, const VkRenderPassBeginInfo &outp
     VkViewport vp{0, 0, float(rect.extent.width), float(rect.extent.height), 0, 1};
     vkCmdSetViewport(cmd, 0, 1, &vp);
     vkCmdSetScissor(cmd, 0, 1, &rect);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, screenPipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      slot.screen.samples > 1 ? multisampleScreen : screenPipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, screenLayout, 0, 1, &slot.screen.set, 0,
                             nullptr);
-    glm::vec4 params(frame.post.hdr ? frame.post.exposure : 0.f,
-                     frame.post.hdr && frame.post.aces ? 1.f : 0.f, stats.aa == 1 ? 1.f : 0.f, 0);
+    auto &p = frame.post;
+    glm::vec4 params[]{{p.hdr ? p.exposure : 0.f, p.hdr && p.aces ? 1.f : 0.f, stats.aa == 1 ? 1.f : 0.f,
+                        frame.ortho ? 1.f : 0.f},
+                       {p.grade, p.contrast},
+                       {p.bloom, p.threshold, p.saturation, p.vignette},
+                       {p.ssao, p.radius, p.dof, p.focus},
+                       {p.blur, p.ssr, 0, 0},
+                       frame.projection};
     vkCmdPushConstants(cmd, screenLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params), &params);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     ++stats.drawCalls;

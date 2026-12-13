@@ -143,7 +143,15 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
     std::map<std::pair<const IndexedMesh *, MaterialTextures>, size_t> groups;
     std::map<std::string, glm::uvec3> textures;
     Frame f;
-    f.post=s.post;
+    f.post = s.post;
+    for (auto &o : s.objects)
+        if (s.volumes.contains(o.id) && s.enabled(o.id)) {
+            f.post = s.volumes.at(o.id);
+            f.post.aa = s.post.aa;
+        }
+    auto proj = cam.projection(aspect);
+    f.projection = {cam.nearPlane, cam.farPlane, 1.f / proj[0][0], 1.f / proj[1][1]};
+    f.ortho = cam.orthographic;
     f.vp = cam.vp(world, aspect);
     f.clear = cam.background;
     bool shadows = false;

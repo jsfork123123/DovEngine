@@ -66,6 +66,7 @@ void Scene::erase(const Id &id) {
     collisions.erase(key);
     meshes.erase(key);
     lights.erase(key);
+    volumes.erase(key);
     scripts.erase(key);
     std::erase_if(objects, [&](auto &o) { return o.id == key; });
 }
@@ -91,6 +92,7 @@ Id Scene::duplicate(const Id &id, Id root) {
     copy(collisions);
     copy(cameras);
     copy(lights);
+    copy(volumes);
     copy(scripts);
     for (auto &kid : kids)
         duplicate(kid, dest);
@@ -172,6 +174,38 @@ Mesh loadMaterialFile(const fs::path &path){
     if(j.at("version")!=1)throw std::runtime_error("Unsupported material");
     return decodeMesh(j);
 }
+static J encodePost(const PostSettings &p) {
+    return J{{"hdr",p.hdr},{"aces",p.aces},{"exposure",p.exposure},{"aa",p.aa},{"grade",arr(p.grade)},
+        {"bloom",p.bloom},
+        {"threshold",p.threshold},
+        {"contrast",p.contrast},
+        {"saturation",p.saturation},
+        {"vignette",p.vignette},
+        {"ssao",p.ssao},
+        {"radius",p.radius},
+        {"dof",p.dof},
+        {"focus",p.focus},
+        {"blur",p.blur},
+        {"ssr",p.ssr}};
+}
+static PostSettings decodePost(const J &p) {
+    int aa=p.value("aa",0);
+    PostSettings out{p.value("hdr",false),p.value("aces",true),std::clamp(p.value("exposure",0.f),-16.f,16.f),
+                     aa==1||aa==2||aa==4||aa==8?aa:0};
+    if(p.contains("grade"))out.grade=glm::clamp(vec(p.at("grade")),0.f,1.f);
+    out.bloom=std::clamp(p.value("bloom",out.bloom),0.0f,5.0f);
+    out.threshold=std::clamp(p.value("threshold",out.threshold),0.0f,32.0f);
+    out.contrast=std::clamp(p.value("contrast",out.contrast),0.0f,3.0f);
+    out.saturation=std::clamp(p.value("saturation",out.saturation),0.0f,3.0f);
+    out.vignette=std::clamp(p.value("vignette",out.vignette),0.0f,1.0f);
+    out.ssao=std::clamp(p.value("ssao",out.ssao),0.0f,3.0f);
+    out.radius=std::clamp(p.value("radius",out.radius),0.01f,5.0f);
+    out.dof=std::clamp(p.value("dof",out.dof),0.0f,16.0f);
+    out.focus=std::clamp(p.value("focus",out.focus),0.01f,10000.0f);
+    out.blur=std::clamp(p.value("blur",out.blur),0.0f,2.0f);
+    out.ssr=std::clamp(p.value("ssr",out.ssr),0.0f,1.0f);
+    return out;
+}
 std::string Scene::serialize() const {
     J nodes = J::array();
     for (auto &o : objects) {
@@ -204,6 +238,7 @@ std::string Scene::serialize() const {
             j["collision"] = {{"enabled", collisions.at(i).enabled}};
         if (spins.contains(i))
             j["spin"] = arr(spins.at(i).degrees);
+        if(volumes.contains(i))j["postVolume"]=encodePost(volumes.at(i));
         if (lights.contains(i)) {
             auto &l = lights.at(i);
             j["light"] = {{"color", arr(l.color)}, {"intensity", l.intensity},
@@ -228,7 +263,7 @@ std::string Scene::serialize() const {
     }
     return J{{"format", 1}, {"objects", nodes},{"ambient",arr(ambient)},{"environment",environment},
              {"environmentPower",environmentPower},
-             {"post",{{"hdr",post.hdr},{"aces",post.aces},{"exposure",post.exposure},{"aa",post.aa}}},
+             {"post",encodePost(post)},
              {"shadows",{{"size",shadows.resolution},{"filter",shadows.filter},{"distance",shadows.distance},
                          {"bias",shadows.bias},{"normalBias",shadows.normalBias}}}}.dump(2);
 }
@@ -237,11 +272,7 @@ Scene Scene::parse(std::string_view data) {
     if (doc.at("format") != 1 || !doc.at("objects").is_array())
         throw std::runtime_error("Invalid scene format");
     Scene s;
-    if (doc.contains("post")) {
-        const auto &p=doc.at("post");
-        int aa=p.value("aa",0);
-        s.post={p.value("hdr",false),p.value("aces",true),std::clamp(p.value("exposure",0.f),-16.f,16.f),aa==1||aa==2||aa==4||aa==8?aa:0};
-    }
+    if (doc.contains("post"))s.post=decodePost(doc.at("post"));
     if (doc.contains("shadows")) {
         auto &v=doc.at("shadows");
         auto &cfg=s.shadows;
@@ -299,6 +330,7 @@ Scene Scene::parse(std::string_view data) {
             s.collisions[id] = {j.at("collision").value("enabled", true)};
         if (j.contains("spin"))
             s.spins[id] = {vec(j.at("spin"))};
+        if(j.contains("postVolume"))s.volumes[id]=decodePost(j.at("postVolume"));
         if (j.contains("light")) {
             auto &l = j.at("light");
             s.lights[id] = {vec(l.at("color")), l.at("intensity"), l.value("shadows", false),

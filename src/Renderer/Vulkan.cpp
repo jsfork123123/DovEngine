@@ -44,6 +44,7 @@ class Vulkan final : public DovRHI {
     struct Slot {
         struct Screen {
             Target color, depth, multi;
+            Buffer previous;
             int samples{};
             VkFramebuffer fb{};
             VkDescriptorSet set{};
@@ -784,13 +785,19 @@ class Vulkan final : public DovRHI {
             packed.insert(packed.end(), batch.instances.begin(), batch.instances.end());
         shadowTargets(slot, f);
         stats.aa = resolveAA(f.post.aa);
-        bool process = f.post.hdr || stats.aa != 0;
+        bool process = f.post.hdr || stats.aa != 0 || f.post.effects();
         auto &hdr = variants[std::max(stats.aa, 1)];
         stats.hdr = f.post.hdr && sceneFormat == VK_FORMAT_R16G16B16A16_SFLOAT;
         if (process)
             screenTargets(slot, w, h);
         else if (slot.screen.fb)
             releaseScreen(slot);
+        auto &history = lastVP[display ? 1 : 0];
+        if (process) {
+            Mat4 previous = history && f.post.blur > 0 ? (*history) * glm::inverse(f.vp) : Mat4(1);
+            std::memcpy(slot.screen.previous.mapped, &previous, sizeof(previous));
+        }
+        history = f.vp;
         stream(slot.instances, packed);
         stream(slot.upload, f.vertices);
         VK_OK(vkResetCommandBuffer(cmd, 0));
