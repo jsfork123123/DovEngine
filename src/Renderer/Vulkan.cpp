@@ -42,6 +42,12 @@ class Vulkan final : public DovRHI {
     uint32_t family{};
     VkCommandPool pool{};
     struct Slot {
+        struct Screen {
+            Target color, depth;
+            VkFramebuffer fb{};
+            VkDescriptorSet set{};
+            uint32_t width{}, height{};
+        } screen;
         struct Shadow {
             Target depth;
             std::vector<VkImageView> views;
@@ -145,15 +151,17 @@ class Vulkan final : public DovRHI {
             VK_OK(vkMapMemory(dev, b.memory, 0, bytes, 0, &b.mapped));
         b.capacity = bytes;
     }
-    void target(Target &t, bool z, uint32_t w, uint32_t h) {
+    void target(Target &t, bool z, uint32_t w, uint32_t h, VkFormat overrideFormat = VK_FORMAT_UNDEFINED,
+                VkImageUsageFlags extra = 0) {
         VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         ci.imageType = VK_IMAGE_TYPE_2D;
         ci.extent = {w, h, 1};
         ci.mipLevels = ci.arrayLayers = 1;
-        ci.format = z ? zFormat : format;
+        ci.format = overrideFormat ? overrideFormat : (z ? zFormat : format);
         ci.samples = VK_SAMPLE_COUNT_1_BIT;
         ci.usage = z ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                      : (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+        ci.usage |= extra;
         VK_OK(vkCreateImage(dev, &ci, nullptr, &t.image));
         VkMemoryRequirements req{};
         vkGetImageMemoryRequirements(dev, t.image, &req);
@@ -249,6 +257,7 @@ class Vulkan final : public DovRHI {
     }
 #include "SampledImages.inl"
 #include "ShadowPass.inl"
+#include "Composition.inl"
     void makeTextures() {
         initImages();
         VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
@@ -381,6 +390,7 @@ class Vulkan final : public DovRHI {
         VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &pipeline));
         ds.depthWriteEnable = VK_FALSE;
         VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &transparent));
+        initComposition(pc);
         initShadows();
         stages[1].module = shadowFragment;
         pc.renderPass = shadowPass;
@@ -514,6 +524,7 @@ class Vulkan final : public DovRHI {
             vkDeviceWaitIdle(dev);
             clearTargets();
             clearSwapchain();
+            closeComposition();
             for (auto &slot : slots) {
                 freeShadow(slot);
                 release(slot.upload);
@@ -770,6 +781,12 @@ class Vulkan final : public DovRHI {
         for (auto &batch : f.casters)
             packed.insert(packed.end(), batch.instances.begin(), batch.instances.end());
         shadowTargets(slot, f);
+        bool process = f.post.hdr;
+        stats.hdr = process && sceneFormat == VK_FORMAT_R16G16B16A16_SFLOAT;
+        if (process)
+            screenTargets(slot, w, h);
+        else if (slot.screen.fb)
+            releaseScreen(slot);
         stream(slot.instances, packed);
         stream(slot.upload, f.vertices);
         VK_OK(vkResetCommandBuffer(cmd, 0));
@@ -793,12 +810,21 @@ class Vulkan final : public DovRHI {
         passInfo.renderArea.extent = {uint32_t(w), uint32_t(h)};
         passInfo.clearValueCount = 2;
         passInfo.pClearValues = cv;
+        auto output = passInfo;
+        if (process) {
+            passInfo.renderPass = hdr.pass;
+            passInfo.framebuffer = slot.screen.fb;
+            for (int i = 0; i < 3; i++) {
+                float c = f.clear[i];
+                cv[0].color.float32[i] = c <= .04045f ? c / 12.92f : std::pow((c + .055f) / 1.055f, 2.4f);
+            }
+        }
         vkCmdBeginRenderPass(cmd, &passInfo, VK_SUBPASS_CONTENTS_INLINE);
         if (!f.vertices.empty() || !f.batches.empty()) {
             VkViewport vp{0, 0, float(w), float(h), 0, 1};
             vkCmdSetViewport(cmd, 0, 1, &vp);
             vkCmdSetScissor(cmd, 0, 1, &passInfo.renderArea);
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, process ? hdr.opaque : pipeline);
             VkDeviceSize offset = 0;
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &slot.textures, 0,
                                     nullptr);
@@ -815,7 +841,8 @@ class Vulkan final : public DovRHI {
             bool blending = false;
             for (auto &batch : f.batches) {
                 if (batch.transparent && !blending) {
-                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, transparent);
+                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                      process ? hdr.blend : transparent);
                     blending = true;
                 }
                 auto &g = cache.at(batch.mesh.get());
@@ -831,6 +858,8 @@ class Vulkan final : public DovRHI {
             }
         }
         vkCmdEndRenderPass(cmd);
+        if (process)
+            composite(slot, f, output);
         if (!display) {
             if (previewPass) {
                 VkImageMemoryBarrier complete{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};

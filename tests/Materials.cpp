@@ -99,6 +99,27 @@ int main(int argc, char **) {
     check(ref == s.serialize() && ref == Scene::parse(ref).serialize(), "Material serialization");
     if (wsi)
         check(r->counters().rebuilds > 0, "No presentation");
+    mesh=Mesh{};
+    mesh.shape="Quad";
+    mesh.albedo=Vec3(0);
+    mesh.strength=4;
+    s.lights[sun].intensity=0;
+    check(shot().r==255,"LDR clip");
+    s.post={true,false,-3};
+    auto bright=shot();
+    auto fp=r->counters().hdr;
+    mesh.strength=2;
+    auto dim=shot();
+    std::cout<<"Exposure test "<<bright.r<<" and "<<dim.r<<std::endl;
+    if(fp)check(bright.r>180 && bright.r<195 && dim.r>130 && dim.r<145,"FP16 highlight retention");
+    s.post.aces=true;
+    check(shot().r>dim.r+8,"Tone mapping");
+    s.post.exposure=-1;
+    check(shot().r>bright.r,"Exposure");
+    auto post=Scene::parse(s.serialize()).post;
+    check(post.hdr && post.aces && post.exposure==-1,"HDR round trip");
+    s.post.hdr=false;
+    check(shot().r==255 && !r->counters().hdr,"Direct output");
     r.reset();
     win.reset();
     if (wsi)

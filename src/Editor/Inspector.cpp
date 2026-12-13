@@ -364,6 +364,20 @@ void Editor::inspect() {
     }
     if (scene.cameras.contains(id)) {
         auto &c = scene.cameras.at(id);
+        if(view->usesVulkan()){
+            section("SCENE OUTPUT");
+            auto toggle=[&](QString text,bool PostSettings::*member){
+                auto box=new QCheckBox(text);
+                box->setChecked(scene.post.*member);
+                layout->addWidget(box);
+                connect(box,&QCheckBox::toggled,this,[this,member](bool b){scene.post.*member=b;commit(false);});
+            };
+            toggle("HDR", &PostSettings::hdr);
+            toggle("ACES tone mapping (HDR)",&PostSettings::aces);
+            auto exposure=row();
+            exposure->addWidget(label("Exposure EV (HDR)","muted"));
+            number(exposure,scene.post.exposure,-16,16,.1);
+        }
         section("CAMERA", [this, id] { scene.cameras.erase(id); });
         auto ortho = new QCheckBox("Orthographic");
         ortho->setChecked(c.orthographic);

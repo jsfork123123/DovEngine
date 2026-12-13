@@ -42,6 +42,7 @@ struct Surface {
     void *connection{};
 };
 struct RenderStats {
+    bool hdr{};
     uint32_t shadowSize{}, shadowLayers{};
     uint64_t imageUploads{}, compressedUploads{};
     uint32_t mipLevels{}, textureSize{};
@@ -49,6 +50,7 @@ struct RenderStats {
     uint64_t frames{}, uploads{}, uploadedBytes{}, readbacks{}, rebuilds{}, drawCalls{};
 };
 struct Frame {
+    PostSettings post;
     std::vector<Batch> batches, casters;
     uint32_t shadowSize=1024;
     std::vector<Mat4> shadowViews;

@@ -9,6 +9,7 @@ layout(location=0) out vec4 outColor;
 layout(std430,binding=0) readonly buffer Atlas { uint pixels[]; };
 
 #ifdef VULKAN
+layout(constant_id=0) const bool linearTarget=false;
 layout(set=1,binding=0) uniform sampler2D maps[7];
 layout(location=6) flat in vec4 glow;
 layout(location=7) flat in vec4 options;
@@ -219,20 +220,25 @@ void main(){
         vec2 rm=surface*vec2(texture(maps[3],uv).r,texture(maps[2],uv).r);
         vec3 lit=surface.x<0.?base:shade(base,n,rm,texture(maps[4],uv).r);
         lit+=decodeSRGB(glow.rgb)*glow.w*texture(maps[5],uv).rgb;
-        outColor=vec4(encodeSRGB(lit),options.w>0.?texel.a*options.x:1.);
+        outColor=vec4(linearTarget?lit:encodeSRGB(lit),options.w>0.?texel.a*options.x:1.);
         return;
     }else
 #endif
     if(info.y!=0u){
         uvec2 p=uvec2(clamp(uv,vec2(0),vec2(1))*vec2(info.yz-1u)+0.5);
         texel=unpackUnorm4x8(pixels[info.x+p.y*info.y+p.x]);
-        if(surface.x < -2.5){if(texel.a<.001)discard;outColor=texel;return;}
+        if(surface.x < -2.5){if(texel.a<.001)discard;
+#ifdef VULKAN
+            if(linearTarget)texel.rgb=decodeSRGB(texel.rgb);
+#endif
+            outColor=texel;return;}
         if(texel.a<0.5)discard;
     }
     vec3 rgb=tint*texel.rgb;
     if(surface.x>=0.0){
         vec3 linear=shade(decodeSRGB(tint)*decodeSRGB(texel.rgb),unit(normal),surface,1.);
 #ifdef VULKAN
+        if(linearTarget){outColor=vec4(linear,1.);return;}
         rgb=encodeSRGB(linear);
 #else
         rgb=pow(max(linear,vec3(0)),vec3(1./2.2));
@@ -241,5 +247,8 @@ void main(){
     if(surface.x < -1.5){
         rgb=skyColor(unit(world),tint.x,tint.y);
     }
+#ifdef VULKAN
+    if(linearTarget)rgb=decodeSRGB(rgb);
+#endif
     outColor=vec4(clamp(rgb,0.0,1.0),1.0);
 }

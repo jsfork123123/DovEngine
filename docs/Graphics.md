@@ -43,3 +43,9 @@ Vulkan indexed scenes now render independent depth passes before shading. Each d
 Select a light to set global distance, depth bias, normal bias and filtering from hard through 7×7 PCF. Supported resolution requests are 512, 1024, 2048 and 4096. Per-slot depth storage targets the smaller of one eighth of device-local heap or 256 MiB, reducing resolution down to 512 as needed. Large numbers of casters increase work per layer. Filtering does not cross point-face seams.
 
 27 tests passed under Linux software Vulkan including synchronization validation. A wall test measured an off-camera box shadow from all three light types, all directional splits, four map sizes, distance and bias, and both object masks. Windows x64 cross-build and import checks passed.
+
+## 0.2.11 · HDR
+
+Select a camera and enable HDR in Scene Output. Exposure is measured in stops. Optional ACES-style mapping follows linear HDR blending in a sampled RGBA16F color attachment and precedes sRGB encoding. On devices without the required filterable, blendable float format, the intermediate uses RGBA8 and the HDR statistic stays false. The final display remains SDR.
+
+27 tests passed under Linux software Vulkan with synchronization validation. The offscreen and swapchain tests measured intensities 4 and 2 as sRGB 188 and 137 at -3 EV. Both previously clipped to 255. They also exercise the tone curve and switching back to direct rendering. Windows x64 cross-build and import checks passed.

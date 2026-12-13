@@ -228,6 +228,7 @@ std::string Scene::serialize() const {
     }
     return J{{"format", 1}, {"objects", nodes},{"ambient",arr(ambient)},{"environment",environment},
              {"environmentPower",environmentPower},
+             {"post",{{"hdr",post.hdr},{"aces",post.aces},{"exposure",post.exposure}}},
              {"shadows",{{"size",shadows.resolution},{"filter",shadows.filter},{"distance",shadows.distance},
                          {"bias",shadows.bias},{"normalBias",shadows.normalBias}}}}.dump(2);
 }
@@ -236,6 +237,10 @@ Scene Scene::parse(std::string_view data) {
     if (doc.at("format") != 1 || !doc.at("objects").is_array())
         throw std::runtime_error("Invalid scene format");
     Scene s;
+    if (doc.contains("post")) {
+        const auto &p=doc.at("post");
+        s.post={p.value("hdr",false),p.value("aces",true),std::clamp(p.value("exposure",0.f),-16.f,16.f)};
+    }
     if (doc.contains("shadows")) {
         auto &v=doc.at("shadows");
         auto &cfg=s.shadows;

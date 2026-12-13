@@ -54,7 +54,12 @@ struct ShadowSettings {
     int resolution=1024, filter=1;
     float distance=60, bias=.0003f, normalBias=.02f;
 };
+struct PostSettings {
+    bool hdr=false, aces=true;
+    float exposure=0;
+};
 struct Scene {
+    PostSettings post;
     ShadowSettings shadows;
     Vec3 ambient{.18f};
     std::string environment;
