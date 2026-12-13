@@ -87,7 +87,7 @@ void Editor::inspect() {
     auto number = [&](QHBoxLayout *h, float &v, double lo, double hi, double step) {
         auto box = new QDoubleSpinBox;
         box->setRange(lo, hi);
-        box->setDecimals(3);
+        box->setDecimals(step < .001 ? 5 : 3);
         box->setValue(v);
         box->setSingleStep(step);
         box->setKeyboardTracking(false);
@@ -188,6 +188,8 @@ void Editor::inspect() {
             };
             toggle("Blend texture alpha", &Mesh::blend);
             toggle("Double sided", &Mesh::doubleSided);
+            toggle("Cast shadows", &Mesh::castShadows);
+            toggle("Receive shadows", &Mesh::receiveShadows);
             auto uv = [&](QString title, glm::vec2 &v) {
                 auto line = row();
                 line->addWidget(label(title, "muted"));
@@ -306,7 +308,7 @@ void Editor::inspect() {
             field("Inner angle", light.inner, 0, 89);
             field("Outer angle", light.outer, .1, 89);
         }
-        if (!light.type) {
+        if (view->usesVulkan() || !light.type) {
             auto shadows = new QCheckBox("Shadows");
             shadows->setChecked(light.shadows);
             layout->addWidget(shadows);
@@ -320,6 +322,28 @@ void Editor::inspect() {
         line->addWidget(label("Intensity", "muted"));
         number(line, light.intensity, 0, 100000, .05);
         section("SCENE LIGHTING");
+        if (view->usesVulkan()) {
+            auto selectionBox = [&](QString text, QStringList choices, int current, auto apply) {
+                auto line = row();
+                line->addWidget(label(text, "muted"));
+                auto list = new QComboBox;
+                list->addItems(choices);
+                list->setCurrentIndex(current);
+                line->addWidget(list, 1);
+                connect(list, &QComboBox::activated, this, [this, apply](int i) {
+                    apply(scene.shadows, i);
+                    commit(false);
+                });
+            };
+            auto &cfg = scene.shadows;
+            selectionBox("Shadow size", {"512", "1024", "2048", "4096"}, int(std::log2(cfg.resolution)) - 9,
+                         [](ShadowSettings &s, int i) { s.resolution = 512 << i; });
+            selectionBox("Filter", {"Hard", "PCF 3x3", "PCF 5x5", "PCF 7x7"}, cfg.filter,
+                         [](ShadowSettings &s, int i) { s.filter = i; });
+            field("Shadow distance", cfg.distance, 1, 100000);
+            field("Depth bias", cfg.bias, 0, .1, .00005);
+            field("Normal bias", cfg.normalBias, 0, 10, .001);
+        }
         color("Ambient", scene.ambient);
         field("Environment power", scene.environmentPower, 0, 100000);
         auto env = new QComboBox;

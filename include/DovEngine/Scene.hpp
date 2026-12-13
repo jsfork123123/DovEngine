@@ -28,7 +28,7 @@ struct Mesh {
     glm::vec2 tiling{1}, offset{0};
     Vec3 emission{1};
     float strength=0, opacity=1, cutoff=.5f, normalScale=1;
-    bool doubleSided=true, blend=false;
+    bool doubleSided=true, blend=false, castShadows=true, receiveShadows=true;
 };
 void saveMaterialFile(const fs::path&,const Mesh&);
 Mesh loadMaterialFile(const fs::path&);
@@ -50,7 +50,12 @@ struct ScriptComponent {
     std::map<std::string, float> values;
     bool enabled = true;
 };
+struct ShadowSettings {
+    int resolution=1024, filter=1;
+    float distance=60, bias=.0003f, normalBias=.02f;
+};
 struct Scene {
+    ShadowSettings shadows;
     Vec3 ambient{.18f};
     std::string environment;
     float environmentPower=1;

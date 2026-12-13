@@ -35,3 +35,11 @@ Under Scene Lighting, select a 2:1 equirectangular image from Assets/Textures. T
 Scripts can read and write light.type (0 directional, 1 point, 2 spot), light.intensity, light.color, light.range, light.innerAngle, light.outerAngle, light.shadows, sky.ambient and sky.environmentPower.
 
 26 tests passed including two simultaneous light colors, point attenuation and cutoff, spot rejection, ambient contribution, diffuse and metallic environment response, persistence and script access. Vulkan synchronization validation ran on Linux software Vulkan. Windows x64 cross-build and import checks passed.
+
+## 0.2.10 · GPU shadows
+
+Vulkan indexed scenes now render independent depth passes before shading. Each directional light uses three camera splits, each point light uses six faces, and each spotlight uses one perspective view. Up to 64 depth layers are assigned in scene order. Casters outside the camera frustum keep their indexed geometry. Cutouts use the albedo alpha. Mesh Renderer controls casting and receiving separately. Legacy expanded streams retain the old directional software reference.
+
+Select a light to set global distance, depth bias, normal bias and filtering from hard through 7×7 PCF. Supported resolution requests are 512, 1024, 2048 and 4096. Per-slot depth storage targets the smaller of one eighth of device-local heap or 256 MiB, reducing resolution down to 512 as needed. Large numbers of casters increase work per layer. Filtering does not cross point-face seams.
+
+27 tests passed under Linux software Vulkan including synchronization validation. A wall test measured an off-camera box shadow from all three light types, all directional splits, four map sizes, distance and bias, and both object masks. Windows x64 cross-build and import checks passed.

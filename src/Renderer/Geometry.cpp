@@ -157,7 +157,7 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
         auto &[transform, l] = lights.front();
         sun = glm::normalize(Vec3(transform[2]));
         light = l.color * l.intensity;
-        shadows = l.shadows && l.type == 0;
+        shadows = !indexed && l.shadows && l.type == 0;
     }
     auto scalar = [&](float v) { f.texels.push_back(std::bit_cast<uint32_t>(v)); };
     auto vec = [&](Vec3 v) {
@@ -180,6 +180,14 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
         scalar(glm::cos(glm::radians(l.outer)));
         f.texels.insert(f.texels.end(), 3, 0);
     }
+    f.shadowSize = s.shadows.resolution;
+    if (indexed)
+        for (size_t i = 0; i < lights.size(); ++i) {
+            auto &[transform, l] = lights[i];
+            if (l.shadows)
+                addShadows(f, cam, world, s.shadows, l, transform, i);
+        }
+    decltype(groups) casterGroups;
     if (grid) {
         for (int k = -24; k <= 24; k++)
             for (int j : {0, 1}) {
@@ -207,6 +215,25 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
                 for (int j = 0; j < 3; ++j)
                     transformed[j] = Vec3(model * glm::vec4(tri[j], 1));
                 casters.push_back(transformed);
+            }
+        }
+        if (!f.shadowViews.empty() && mesh.castShadows && mesh.opacity > 0 && mesh.shape != "Sprite" &&
+            mesh.shape != "Triangle") {
+            auto data = indexedMesh(mesh);
+            if (!data->indices.empty()) {
+                MaterialTextures keys{};
+                if (!mesh.texture.empty())
+                    keys[0] = {mesh.texture, mesh.sampling};
+                auto [it, added] =
+                    casterGroups.try_emplace(std::make_pair(data.get(), keys), f.casters.size());
+                if (added)
+                    f.casters.push_back({data, {}, keys});
+                Instance caster;
+                caster.model = model;
+                caster.surface = {1, 0};
+                caster.uvTransform = glm::vec4(mesh.tiling, mesh.offset);
+                caster.options = {mesh.opacity, mesh.cutoff, 0, 0};
+                f.casters[it->second].instances.push_back(caster);
             }
         }
         if (outside(f.vp * model)) {
@@ -261,7 +288,8 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
                     f.batches.push_back({data, {}, keys});
                 index = it->second;
             }
-            range = {~0u, mesh.maps[0].empty() ? 0u : 1u, mesh.doubleSided ? 1u : 0u};
+            range = {~0u, mesh.maps[0].empty() ? 0u : 1u,
+                     (mesh.doubleSided ? 1u : 0u) | (mesh.receiveShadows ? 2u : 0u)};
             f.batches[index].instances.push_back(
                 {model, mesh.albedo, range, material, glm::vec4(mesh.tiling, mesh.offset),
                  glm::vec4(mesh.emission, mesh.strength),

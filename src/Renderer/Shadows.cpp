@@ -66,3 +66,75 @@ void shadowMap(Frame &f, Vec3 sun, std::span<const std::array<Vec3, 3>> casters)
         f.texels.push_back(std::bit_cast<uint32_t>(d));
 }
 } // namespace Dov
+
+namespace Dov {
+// Shadow transforms and split distances are small per-light constants.
+// Depth samples stay on the device. All matrices use the engine's GL clip space.
+void addShadows(Frame &f, const Camera &camera, const Mat4 &world, const ShadowSettings &settings,
+                const Light &light, const Mat4 &transform, size_t index) {
+    const unsigned count = light.type == 1 ? 6 : light.type == 2 ? 1 : 3;
+    if (f.shadowViews.size() + count > 64)
+        return;
+    auto scalar = [&](float v) { f.texels.push_back(std::bit_cast<uint32_t>(v)); };
+    size_t base = 15 + 16 * index;
+    f.texels[base + 13] = uint32_t(f.texels.size());
+    f.texels.push_back(uint32_t(f.shadowViews.size()));
+    auto forward = -glm::normalize(Vec3(world[2]));
+    for (int i = 0; i < 3; i++)
+        scalar(forward[i]);
+    scalar(settings.bias);
+    scalar(settings.normalBias);
+    f.texels.push_back(std::clamp(settings.filter, 0, 3));
+    scalar(settings.distance);
+    auto add = [&](Mat4 vp, float split) {
+        f.shadowViews.push_back(vp);
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++)
+                scalar(vp[i][j]);
+        scalar(split);
+    };
+    auto axis = glm::normalize(Vec3(transform[2]));
+    auto up = [](Vec3 dir) { return std::abs(dir.y) < .98f ? Vec3(0, 1, 0) : Vec3(0, 0, 1); };
+    if (light.type) {
+        Vec3 pos(transform[3]);
+        auto proj = glm::perspective(glm::radians(light.type == 1 ? 90.f : 2 * light.outer), 1.f,
+                                     std::min(.05f, light.range * .05f), light.range);
+        if (light.type == 2)
+            add(proj * glm::lookAt(pos, pos - axis, up(axis)), light.range);
+        else
+            for (int i = 0; i < 6; i++) {
+                Vec3 dir(0);
+                dir[i / 2] = i % 2 ? -1.f : 1.f;
+                add(proj * glm::lookAt(pos, pos + dir, up(dir)), light.range);
+            }
+        return;
+    }
+    auto inverse = glm::inverse(f.vp);
+    float start = camera.nearPlane;
+    float end = std::max(start + .01f, std::min(camera.farPlane, settings.distance));
+    for (unsigned layer = 0; layer < 3; layer++) {
+        float fraction = (layer + 1) / 3.f;
+        float split = glm::mix(camera.nearPlane, end, fraction * fraction);
+        Vec3 center = Vec3(world[3]) + forward * ((start + split) * .5f);
+        float radius = .01f;
+        for (float x : {-1.f, 1.f})
+            for (float y : {-1.f, 1.f}) {
+                auto a = inverse * glm::vec4(x, y, -1, 1), b = inverse * glm::vec4(x, y, 1, 1);
+                for (float depth : {start, split}) {
+                    float t = (depth - camera.nearPlane) / (camera.farPlane - camera.nearPlane);
+                    Vec3 p = glm::mix(Vec3(a) / a.w, Vec3(b) / b.w, t);
+                    radius = std::max(radius, glm::length(p - center));
+                }
+            }
+        radius = std::ceil(radius * 16.f) / 16.f;
+        auto view = glm::lookAt(center + axis * (end + radius), center, up(axis));
+        auto vp = glm::ortho(-radius, radius, -radius, radius, .001f, end + 2 * radius) * view;
+        auto origin = glm::vec2(vp[3]) * (.5f * f.shadowSize);
+        auto correction = (glm::round(origin) - origin) * (2.f / f.shadowSize);
+        vp[3].x += correction.x;
+        vp[3].y += correction.y;
+        add(vp, split);
+        start = split;
+    }
+}
+} // namespace Dov

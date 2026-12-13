@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(DovEngine VERSION 0.2.9 LANGUAGES C CXX)
+project(DovEngine VERSION 0.2.10 LANGUAGES C CXX)
 if(WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "DovEngine requires Windows x64")
 endif()
@@ -59,8 +59,9 @@ set(BIN "${CMAKE_CURRENT_BINARY_DIR}")
 add_custom_command(OUTPUT "${BIN}/Shaders.hpp"
     COMMAND "${GLSLC}" --target-env=vulkan1.0 "${SH}/flat.vert" -o "${BIN}/flat.vert.spv"
     COMMAND "${GLSLC}" --target-env=vulkan1.0 "${SH}/flat.frag" -o "${BIN}/flat.frag.spv"
+    COMMAND "${GLSLC}" --target-env=vulkan1.0 "${SH}/shadow.frag" -o "${BIN}/shadow.spv"
     COMMAND ${CMAKE_COMMAND} "-DDIR=${SH}" "-DBIN=${BIN}" "-DOUT=${BIN}/Shaders.hpp" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Embed.cmake"
-    DEPENDS shaders/flat.vert shaders/flat.frag cmake/Embed.cmake VERBATIM)
+    DEPENDS shaders/shadow.frag shaders/flat.vert shaders/flat.frag cmake/Embed.cmake VERBATIM)
 add_library(DovRenderer src/Renderer/Shadows.cpp src/Renderer/Geometry.cpp src/Renderer/GL.cpp src/Renderer/Vulkan.cpp
     third_party/volk/volk.c "${BIN}/Shaders.hpp")
 target_include_directories(DovRenderer PRIVATE "${BIN}" third_party/volk "${DOV_VK_INCLUDE}")
@@ -181,4 +182,10 @@ if(BUILD_TESTING)
     target_link_libraries(LightingTests PRIVATE DovRenderer)
     add_test(NAME Vulkan_lighting COMMAND LightingTests)
     set_tests_properties(Vulkan_lighting PROPERTIES FAIL_REGULAR_EXPRESSION "Validation Error;VUID-;SYNC-HAZARD")
+endif()
+if(BUILD_TESTING)
+    add_executable(ShadowTests tests/ShadowMaps.cpp)
+    target_link_libraries(ShadowTests PRIVATE DovRenderer)
+    add_test(NAME Vulkan_shadow_maps COMMAND ShadowTests)
+    set_tests_properties(Vulkan_shadow_maps PROPERTIES FAIL_REGULAR_EXPRESSION "Validation Error;VUID-;SYNC-HAZARD")
 endif()

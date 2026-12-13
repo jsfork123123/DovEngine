@@ -188,6 +188,8 @@ std::string Scene::serialize() const {
                {"scale", arr(t.scale)}};
         if (meshes.contains(i)) {
             j["mesh"]=encodeMesh(meshes.at(i));
+            j["mesh"]["castShadows"]=meshes.at(i).castShadows;
+            j["mesh"]["receiveShadows"]=meshes.at(i).receiveShadows;
         }
         if (cameras.contains(i)) {
             auto &c = cameras.at(i);
@@ -225,13 +227,25 @@ std::string Scene::serialize() const {
         nodes.push_back(j);
     }
     return J{{"format", 1}, {"objects", nodes},{"ambient",arr(ambient)},{"environment",environment},
-             {"environmentPower",environmentPower}}.dump(2);
+             {"environmentPower",environmentPower},
+             {"shadows",{{"size",shadows.resolution},{"filter",shadows.filter},{"distance",shadows.distance},
+                         {"bias",shadows.bias},{"normalBias",shadows.normalBias}}}}.dump(2);
 }
 Scene Scene::parse(std::string_view data) {
     auto doc = J::parse(data);
     if (doc.at("format") != 1 || !doc.at("objects").is_array())
         throw std::runtime_error("Invalid scene format");
     Scene s;
+    if (doc.contains("shadows")) {
+        auto &v=doc.at("shadows");
+        auto &cfg=s.shadows;
+        int n=v.value("size",1024);
+        cfg.resolution=n==512 || n==2048 || n==4096 ? n : 1024;
+        cfg.filter=std::clamp(v.value("filter",1),0,3);
+        cfg.distance=std::clamp(v.value("distance",60.f),1.f,100000.f);
+        cfg.bias=std::clamp(v.value("bias",.0003f),0.f,.1f);
+        cfg.normalBias=std::clamp(v.value("normalBias",.02f),0.f,10.f);
+    }
     if(doc.contains("ambient"))s.ambient=vec(doc.at("ambient"));
     s.environment=doc.value("environment","");
     s.environmentPower=doc.value("environmentPower",1.f);
@@ -248,6 +262,8 @@ Scene Scene::parse(std::string_view data) {
                              j.value("layer", 0), j.value("active", true), t});
         if (j.contains("mesh")) {
             s.meshes[id]=decodeMesh(j.at("mesh"));
+            s.meshes[id].castShadows=j.at("mesh").value("castShadows",true);
+            s.meshes[id].receiveShadows=j.at("mesh").value("receiveShadows",true);
         }
         if (j.contains("camera")) {
             auto &c = j.at("camera");

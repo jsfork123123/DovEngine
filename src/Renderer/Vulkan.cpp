@@ -42,6 +42,13 @@ class Vulkan final : public DovRHI {
     uint32_t family{};
     VkCommandPool pool{};
     struct Slot {
+        struct Shadow {
+            Target depth;
+            std::vector<VkImageView> views;
+            std::vector<VkFramebuffer> targets;
+            uint32_t side{};
+            bool initialized{};
+        } shadow;
         VkCommandBuffer cmd{};
         VkFence fence{};
         VkSemaphore acquired{};
@@ -241,19 +248,24 @@ class Vulkan final : public DovRHI {
         VK_OK(vkCreateShaderModule(dev, &m, nullptr, &shader));
     }
 #include "SampledImages.inl"
+#include "ShadowPass.inl"
     void makeTextures() {
         initImages();
         VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
                                              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
         VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        info.bindingCount = 1;
-        info.pBindings = &binding;
+        VkDescriptorSetLayoutBinding bindings[]{
+            binding,
+            {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};
+        info.bindingCount = 2;
+        info.pBindings = bindings;
         VK_OK(vkCreateDescriptorSetLayout(dev, &info, nullptr, &setLayout));
-        VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2};
+        VkDescriptorPoolSize sizes[]{{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2},
+                                     {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2}};
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         poolInfo.maxSets = 2;
-        poolInfo.poolSizeCount = 1;
-        poolInfo.pPoolSizes = &size;
+        poolInfo.poolSizeCount = 2;
+        poolInfo.pPoolSizes = sizes;
         VK_OK(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &descriptors));
         VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         alloc.descriptorPool = descriptors;
@@ -369,6 +381,12 @@ class Vulkan final : public DovRHI {
         VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &pipeline));
         ds.depthWriteEnable = VK_FALSE;
         VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &transparent));
+        initShadows();
+        stages[1].module = shadowFragment;
+        pc.renderPass = shadowPass;
+        ds.depthWriteEnable = VK_TRUE;
+        bs.attachmentCount = 0;
+        VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &shadowPipeline));
     }
 
     template <typename T> void stream(Buffer &b, const std::vector<T> &data) {
@@ -497,6 +515,7 @@ class Vulkan final : public DovRHI {
             clearTargets();
             clearSwapchain();
             for (auto &slot : slots) {
+                freeShadow(slot);
                 release(slot.upload);
                 release(slot.instances);
                 release(slot.atlas);
@@ -508,6 +527,10 @@ class Vulkan final : public DovRHI {
                 release(g.staging);
             }
             vkDestroyCommandPool(dev, pool, nullptr);
+            vkDestroyPipeline(dev, shadowPipeline, nullptr);
+            vkDestroyRenderPass(dev, shadowPass, nullptr);
+            vkDestroyShaderModule(dev, shadowFragment, nullptr);
+            vkDestroySampler(dev, shadowSampler, nullptr);
             vkDestroyPipeline(dev, transparent, nullptr);
             vkDestroyPipeline(dev, pipeline, nullptr);
             vkDestroyPipelineLayout(dev, layout, nullptr);
@@ -743,6 +766,10 @@ class Vulkan final : public DovRHI {
         packed.emplace_back();
         for (auto &batch : f.batches)
             packed.insert(packed.end(), batch.instances.begin(), batch.instances.end());
+        auto firstCaster = uint32_t(packed.size());
+        for (auto &batch : f.casters)
+            packed.insert(packed.end(), batch.instances.begin(), batch.instances.end());
+        shadowTargets(slot, f);
         stream(slot.instances, packed);
         stream(slot.upload, f.vertices);
         VK_OK(vkResetCommandBuffer(cmd, 0));
@@ -756,6 +783,7 @@ class Vulkan final : public DovRHI {
             ensureMesh(batch.mesh, cmd);
             bindMaterial(batch.textures, cmd);
         }
+        renderShadows(slot, f, firstCaster);
         VkClearValue cv[2]{};
         cv[0].color = {{f.clear.x, f.clear.y, f.clear.z, 1}};
         cv[1].depthStencil = {1, 0};

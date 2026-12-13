@@ -58,6 +58,38 @@ vec3 directBRDF(vec3 albedo,vec3 n,vec2 rm,vec3 v,vec3 l){
     return (diffuse+spec)*nl*3.1;
 }
 #ifdef VULKAN
+layout(set=0,binding=1) uniform sampler2DArray shadowDepth;
+vec4 fetch4(uint i){return vec4(fetch3(i),uintBitsToFloat(pixels[i+3u]));}
+float shadowFactor(uint start,uint type,vec3 n,vec3 l){
+    if(start==0u || (info.z&2u)==0u)return 1.;
+    vec3 delta=world-fetch3(4u);
+    float depth=dot(delta,fetch3(start+1u));
+    if(depth>uintBitsToFloat(pixels[start+7u]))return 1.;
+    uint slice=0u;
+    if(type==0u){
+        if(depth>uintBitsToFloat(pixels[start+24u]))slice=1u;
+        if(depth>uintBitsToFloat(pixels[start+41u]))slice=2u;
+    }else if(type==1u){
+        vec3 a=abs(l);
+        uint axis=a.x>=max(a.y,a.z)?0u:(a.y>=a.z?1u:2u);
+        slice=2u*axis+(l[axis]>0.?1u:0u);
+    }
+    uint b=start+8u+17u*slice;
+    mat4 vp=mat4(fetch4(b),fetch4(b+4u),fetch4(b+8u),fetch4(b+12u));
+    vec4 clip=vp*vec4(world+n*uintBitsToFloat(pixels[start+5u]),1.);
+    if(clip.w<=0.)return 1.;
+    vec3 p=clip.xyz/clip.w*vec3(.5,-.5,.5)+.5;
+    if(any(lessThan(p,vec3(0.)))||any(greaterThan(p,vec3(1.))))return 1.;
+    float bias=uintBitsToFloat(pixels[start+4u])*(2.-max(0.,dot(n,l)));
+    int radius=int(pixels[start+6u]);
+    float sum=0.;
+    vec2 stepUV=1./vec2(textureSize(shadowDepth,0).xy);
+    for(int y=-radius;y<=radius;y++)for(int x=-radius;x<=radius;x++){
+        float z=textureLod(shadowDepth,vec3(p.xy+vec2(x,y)*stepUV,float(pixels[start]+slice)),0.).r;
+        sum+=step(p.z-bias,z);
+    }
+    return sum/float((radius*2+1)*(radius*2+1));
+}
 vec3 probe(vec3 dir,float lod){
     vec2 p=vec2(atan(dir.z,dir.x+1e-8)*.15915494+.5,acos(clamp(dir.y,-1.,1.))*.31830989);
     float h=.5/float(textureSize(maps[6],0).y);
@@ -96,6 +128,10 @@ vec3 shade(vec3 albedo,vec3 n,vec2 rm,float ao){
             falloff=edge*edge/max(.01,d2);
             if(type==2u)falloff*=smoothstep(uintBitsToFloat(pixels[b+12u]),uintBitsToFloat(pixels[b+11u]),dot(axis,l));
         }
+#ifdef VULKAN
+        if(info.x==0xffffffffu)falloff*=shadowFactor(pixels[b+13u],type,n,l);
+        else
+#endif
         if(i==0u)falloff*=visibility(max(dot(n,l),0.));
         radiance+=directBRDF(albedo,n,rm,v,l)*fetch3(b+8u)*falloff;
     }
@@ -162,7 +198,7 @@ void main(){
 #ifdef VULKAN
     if(info.x==0xffffffffu){
         vec3 n=unit(normal);
-        if(info.z==0u && !gl_FrontFacing)discard;
+        if((info.z&1u)==0u && !gl_FrontFacing)discard;
         texel=texture(maps[0],uv);
         if(texel.a<options.y)discard;
         if(info.y!=0u){

@@ -42,13 +42,16 @@ struct Surface {
     void *connection{};
 };
 struct RenderStats {
+    uint32_t shadowSize{}, shadowLayers{};
     uint64_t imageUploads{}, compressedUploads{};
     uint32_t mipLevels{}, textureSize{};
     float anisotropy{};
     uint64_t frames{}, uploads{}, uploadedBytes{}, readbacks{}, rebuilds{}, drawCalls{};
 };
 struct Frame {
-    std::vector<Batch> batches;
+    std::vector<Batch> batches, casters;
+    uint32_t shadowSize=1024;
+    std::vector<Mat4> shadowViews;
     size_t triangles() const {
         size_t n = vertices.size();
         for (auto &batch : batches)
