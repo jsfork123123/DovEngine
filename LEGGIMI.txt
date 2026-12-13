@@ -1,4 +1,4 @@
-DovEngine 0.2.3 - COLLISION UPDATE (IN VERIFICA)
+DovEngine 0.2.4 - SMOOTH SHADING UPDATE (IN VERIFICA)
 Leggi docs/Update-0.2.1.md e docs/Compilazione.md.
 Le istruzioni per la build binaria qui sotto si riferiscono alla precedente 0.2.0.
 

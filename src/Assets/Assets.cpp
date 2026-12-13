@@ -47,6 +47,7 @@ Model decodeModel(const fs::path &path) {
             if (out.triangles.size() >= 250000)
                 throw std::runtime_error("Limit of 250,000 triangles per mesh");
             Tri tri;
+            Tri normals{Vec3(0), Vec3(0), Vec3(0)};
             std::array<glm::vec2, 3> uv{};
             for (int i = 0; i < 3; i++) {
                 auto k = face.mIndices[i];
@@ -56,6 +57,13 @@ Model decodeModel(const fs::path &path) {
                 tri[i] = {v.x, v.y, v.z};
                 low = glm::min(low, tri[i]);
                 high = glm::max(high, tri[i]);
+                if (mesh->HasNormals()) {
+                    const auto &n = mesh->mNormals[k];
+                    const Vec3 value(n.x, n.y, n.z);
+                    const float length2 = glm::dot(value, value);
+                    if (std::isfinite(length2) && length2 > 1.e-12f)
+                        normals[i] = value / std::sqrt(length2);
+                }
                 if (mesh->HasTextureCoords(0)) {
                     auto &t = mesh->mTextureCoords[0][k];
                     uv[i] = {t.x, t.y};
@@ -63,6 +71,7 @@ Model decodeModel(const fs::path &path) {
             }
             out.triangles.push_back(tri);
             out.uv.push_back(uv);
+            out.normals.push_back(normals);
         }
     }
     Vec3 size = high - low;

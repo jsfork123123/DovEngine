@@ -3,7 +3,7 @@ layout(location=0) in vec3 tint;
 layout(location=1) in vec2 uv;
 layout(location=2) flat in uvec3 info;
 layout(location=3) in vec3 world;
-layout(location=4) flat in vec3 normal;
+layout(location=4) in vec3 normal;
 layout(location=5) flat in vec2 surface;
 layout(location=0) out vec4 outColor;
 layout(std430,binding=0) readonly buffer Atlas { uint pixels[]; };
@@ -31,7 +31,8 @@ vec3 unit(vec3 v){return v*inversesqrt(max(dot(v,v),1.e-12));}
 // Cook-Torrance direct light, GGX normal distribution and Schlick approximations.
 vec3 shade(vec3 rgb){
     vec3 l=fetch3(1u), v=unit(fetch3(4u)-world), h=unit(v+l);
-    vec3 n=dot(v,normal)<0.0?-normal:normal;
+    vec3 n=unit(normal);
+    if(dot(v,n)<0.0)n=-n;
     float nl=max(dot(n,l),0.0),nv=max(dot(n,v),0.001),nh=max(dot(n,h),0.0);
     float r=clamp(surface.x,0.08,1.0),metal=clamp(surface.y,0.0,1.0);
     float a2=r*r*r*r;

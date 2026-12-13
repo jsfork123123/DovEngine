@@ -1,6 +1,8 @@
-# DovEngine 0.2.3 · Collision Update
+# DovEngine 0.2.4 · Smooth Shading Update
 
-**0.2.3 (in verifica):** componente Collision opzionale, DovPhysics e movimento DovScript bloccato dagli ostacoli. Vedi [guida alle collisioni](docs/Update-0.2.3.md).
+**0.2.4 (in verifica):** normali interpolate per primitive curve e normali originali dei modelli importati. Vedi [note grafiche](docs/Update-0.2.4.md).
+
+**0.2.3 (build e test non grafici superati):** componente Collision opzionale, DovPhysics e movimento DovScript bloccato dagli ostacoli. Vedi [guida alle collisioni](docs/Update-0.2.3.md).
 
 **0.2.2:** Vulkan è il backend predefinito; OpenGL è deprecato. Vedi [roadmap](docs/Update-0.2.5.md). La build Windows del codice di questa versione ha superato la compilazione e i test non grafici (run 49141431681).
 

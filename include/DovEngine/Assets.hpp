@@ -6,6 +6,8 @@ using Tri = std::array<Vec3, 3>;
 struct Model {
     std::vector<Tri> triangles;
     std::vector<std::array<glm::vec2, 3>> uv;
+    // Authored normals, or zero when absent/invalid (renderer uses face normal).
+    std::vector<Tri> normals;
 };
 struct Texture {
     int width = 0, height = 0;

@@ -125,7 +125,7 @@ std::optional<Project> hub(QString capture) {
     bar->addSpacing(10);
     bar->addWidget(label("Build without limits.", "muted"));
     bar->addStretch();
-    bar->addWidget(label("DovEngine   0.2.3", "brand"));
+    bar->addWidget(label("DovEngine   0.2.4", "brand"));
     auto cols = new QHBoxLayout;
     cols->setSpacing(25);
     layout->addLayout(cols, 1);

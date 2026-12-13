@@ -1,6 +1,6 @@
 # DovEngine 0.2.3 — Object Collision Update
 
-Status: implementation submitted for CI; Windows compilation and manual graphics/Inspector checks are not yet verified.
+Status: Windows compilation and non-graphics tests passed (GitHub Actions run 49142711643). Manual graphics/Inspector verification is still separate.
 
 ## Use it
 

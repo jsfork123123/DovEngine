@@ -145,6 +145,11 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
         }
         auto &tris = primitive(mesh.shape);
         auto modelData = mesh.shape.starts_with("model:") ? &Assets::model(mesh.shape.substr(6)) : nullptr;
+        // Inverse transpose preserves the direction of surface normals under non-uniform scale.
+        const auto basis = glm::mat3(model);
+        const float determinant = glm::determinant(basis);
+        const bool normalMatrixValid = std::isfinite(determinant) && determinant != 0.f;
+        const auto normalMatrix = normalMatrixValid ? glm::transpose(glm::inverse(basis)) : glm::mat3(1);
         for (size_t index = 0; index < tris.size(); ++index) {
             auto &t = tris[index];
             Vec3 p[3];
@@ -167,7 +172,24 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
                     uv = {.5f + (normal.x > normal.z ? t[j].z : t[j].x), .5f - t[j].y};
                 if (!std::isfinite(uv.x + uv.y))
                     uv = {0, 0};
-                f.vertices.push_back({p[j], mesh.albedo, uv, range, glm::normalize(n), material});
+                Vec3 localNormal(0);
+                if (modelData)
+                    localNormal = modelData->normals[index][j];
+                else if (mesh.shape == "Sphere")
+                    localNormal = t[j];
+                else if (mesh.shape == "Capsule") {
+                    // The hemispheres meet a cylindrical middle at y = +/- .2.
+                    localNormal = t[j] - Vec3(0, glm::clamp(t[j].y, -.2f, .2f), 0);
+                } else if (mesh.shape == "Cylinder" && normal.y < 1.e-6f)
+                    localNormal = Vec3(t[j].x, 0, t[j].z);
+                Vec3 vertexNormal = glm::normalize(n);
+                if (normalMatrixValid) {
+                    Vec3 transformed = normalMatrix * localNormal;
+                    float length2 = glm::dot(transformed, transformed);
+                    if (std::isfinite(length2) && length2 > 1.e-12f)
+                        vertexNormal = transformed / std::sqrt(length2);
+                }
+                f.vertices.push_back({p[j], mesh.albedo, uv, range, vertexNormal, material});
             }
         }
     }
