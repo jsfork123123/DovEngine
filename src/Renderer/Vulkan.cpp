@@ -43,7 +43,8 @@ class Vulkan final : public DovRHI {
     VkCommandPool pool{};
     struct Slot {
         struct Screen {
-            Target color, depth;
+            Target color, depth, multi;
+            int samples{};
             VkFramebuffer fb{};
             VkDescriptorSet set{};
             uint32_t width{}, height{};
@@ -152,15 +153,16 @@ class Vulkan final : public DovRHI {
         b.capacity = bytes;
     }
     void target(Target &t, bool z, uint32_t w, uint32_t h, VkFormat overrideFormat = VK_FORMAT_UNDEFINED,
-                VkImageUsageFlags extra = 0) {
+                VkImageUsageFlags extra = 0, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT) {
         VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         ci.imageType = VK_IMAGE_TYPE_2D;
         ci.extent = {w, h, 1};
         ci.mipLevels = ci.arrayLayers = 1;
         ci.format = overrideFormat ? overrideFormat : (z ? zFormat : format);
-        ci.samples = VK_SAMPLE_COUNT_1_BIT;
+        ci.samples = samples;
         ci.usage = z ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
-                     : (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+                     : (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                        (overrideFormat ? 0u : unsigned(VK_IMAGE_USAGE_TRANSFER_SRC_BIT)));
         ci.usage |= extra;
         VK_OK(vkCreateImage(dev, &ci, nullptr, &t.image));
         VkMemoryRequirements req{};
@@ -781,8 +783,10 @@ class Vulkan final : public DovRHI {
         for (auto &batch : f.casters)
             packed.insert(packed.end(), batch.instances.begin(), batch.instances.end());
         shadowTargets(slot, f);
-        bool process = f.post.hdr;
-        stats.hdr = process && sceneFormat == VK_FORMAT_R16G16B16A16_SFLOAT;
+        stats.aa = resolveAA(f.post.aa);
+        bool process = f.post.hdr || stats.aa != 0;
+        auto &hdr = variants[std::max(stats.aa, 1)];
+        stats.hdr = f.post.hdr && sceneFormat == VK_FORMAT_R16G16B16A16_SFLOAT;
         if (process)
             screenTargets(slot, w, h);
         else if (slot.screen.fb)

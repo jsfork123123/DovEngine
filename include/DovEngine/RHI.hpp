@@ -43,6 +43,7 @@ struct Surface {
 };
 struct RenderStats {
     bool hdr{};
+    int aa{};
     uint32_t shadowSize{}, shadowLayers{};
     uint64_t imageUploads{}, compressedUploads{};
     uint32_t mipLevels{}, textureSize{};

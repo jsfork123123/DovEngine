@@ -364,19 +364,30 @@ void Editor::inspect() {
     }
     if (scene.cameras.contains(id)) {
         auto &c = scene.cameras.at(id);
-        if(view->usesVulkan()){
+        if (view->usesVulkan()) {
             section("SCENE OUTPUT");
-            auto toggle=[&](QString text,bool PostSettings::*member){
-                auto box=new QCheckBox(text);
+            auto aa = new QComboBox;
+            aa->addItems({"AA disabled", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x"});
+            aa->setCurrentIndex(scene.post.aa ? 1 + int(std::log2(scene.post.aa)) : 0);
+            layout->addWidget(aa);
+            connect(aa, &QComboBox::activated, this, [this](int i) {
+                scene.post.aa = i ? (1 << (i - 1)) : 0;
+                commit(false);
+            });
+            auto toggle = [&](QString text, bool PostSettings::*member) {
+                auto box = new QCheckBox(text);
                 box->setChecked(scene.post.*member);
                 layout->addWidget(box);
-                connect(box,&QCheckBox::toggled,this,[this,member](bool b){scene.post.*member=b;commit(false);});
+                connect(box, &QCheckBox::toggled, this, [this, member](bool b) {
+                    scene.post.*member = b;
+                    commit(false);
+                });
             };
             toggle("HDR", &PostSettings::hdr);
-            toggle("ACES tone mapping (HDR)",&PostSettings::aces);
-            auto exposure=row();
-            exposure->addWidget(label("Exposure EV (HDR)","muted"));
-            number(exposure,scene.post.exposure,-16,16,.1);
+            toggle("ACES tone mapping (HDR)", &PostSettings::aces);
+            auto exposure = row();
+            exposure->addWidget(label("Exposure EV (HDR)", "muted"));
+            number(exposure, scene.post.exposure, -16, 16, .1);
         }
         section("CAMERA", [this, id] { scene.cameras.erase(id); });
         auto ortho = new QCheckBox("Orthographic");

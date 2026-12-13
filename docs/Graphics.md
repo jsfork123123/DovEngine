@@ -49,3 +49,9 @@ Select a light to set global distance, depth bias, normal bias and filtering fro
 Select a camera and enable HDR in Scene Output. Exposure is measured in stops. Optional ACES-style mapping follows linear HDR blending in a sampled RGBA16F color attachment and precedes sRGB encoding. On devices without the required filterable, blendable float format, the intermediate uses RGBA8 and the HDR statistic stays false. The final display remains SDR.
 
 27 tests passed under Linux software Vulkan with synchronization validation. The offscreen and swapchain tests measured intensities 4 and 2 as sRGB 188 and 137 at -3 EV. Both previously clipped to 255. They also exercise the tone curve and switching back to direct rendering. Windows x64 cross-build and import checks passed.
+
+## 0.2.12 · Anti-aliasing
+
+The camera output settings select Disabled, FXAA, or 2×, 4× and 8× MSAA. The Game viewport and game runtime use the same choice. Vulkan queries both the color and depth formats, chooses the largest supported sample count up to the request, then falls back to FXAA if necessary. The renderer reports the actual choice. MSAA resolves linear samples before tone mapping. FXAA searches edges using perceptual luminance. TAA is deferred.
+
+27 tests passed under Linux software Vulkan with synchronization validation. A rotated quad produced 0 partially covered pixels with AA disabled, 328 with FXAA and 140 with MSAA 4×. The driver supported 4×, so a 2× request exercised FXAA fallback and 8× selected 4×. Native 2× and 8× paths need hardware coverage. Windows x64 cross-build and import checks passed.

@@ -228,7 +228,7 @@ std::string Scene::serialize() const {
     }
     return J{{"format", 1}, {"objects", nodes},{"ambient",arr(ambient)},{"environment",environment},
              {"environmentPower",environmentPower},
-             {"post",{{"hdr",post.hdr},{"aces",post.aces},{"exposure",post.exposure}}},
+             {"post",{{"hdr",post.hdr},{"aces",post.aces},{"exposure",post.exposure},{"aa",post.aa}}},
              {"shadows",{{"size",shadows.resolution},{"filter",shadows.filter},{"distance",shadows.distance},
                          {"bias",shadows.bias},{"normalBias",shadows.normalBias}}}}.dump(2);
 }
@@ -239,7 +239,8 @@ Scene Scene::parse(std::string_view data) {
     Scene s;
     if (doc.contains("post")) {
         const auto &p=doc.at("post");
-        s.post={p.value("hdr",false),p.value("aces",true),std::clamp(p.value("exposure",0.f),-16.f,16.f)};
+        int aa=p.value("aa",0);
+        s.post={p.value("hdr",false),p.value("aces",true),std::clamp(p.value("exposure",0.f),-16.f,16.f),aa==1||aa==2||aa==4||aa==8?aa:0};
     }
     if (doc.contains("shadows")) {
         auto &v=doc.at("shadows");

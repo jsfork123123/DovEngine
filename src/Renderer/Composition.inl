@@ -3,7 +3,15 @@ struct ScenePipelines {
     VkRenderPass pass{};
     VkPipeline opaque{}, blend{};
 };
-ScenePipelines hdr;
+ScenePipelines variants[9]{};
+int resolveAA(int requested) const {
+    if (requested <= 0)
+        return 0;
+    for (int count : {8, 4, 2})
+        if (requested >= count && variants[count].pass)
+            return count;
+    return 1;
+}
 VkFormat sceneFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 VkDescriptorSetLayout screenSet{};
 VkDescriptorPool screenPool{};
@@ -15,6 +23,7 @@ void releaseScreen(Slot &slot) {
     auto &s = slot.screen;
     vkDestroyFramebuffer(dev, s.fb, nullptr);
     release(s.color);
+    release(s.multi);
     release(s.depth);
     s.fb = {};
     s.width = s.height = 0;
@@ -22,9 +31,11 @@ void releaseScreen(Slot &slot) {
 void closeComposition() {
     for (auto &slot : slots)
         releaseScreen(slot);
-    vkDestroyPipeline(dev, hdr.opaque, nullptr);
-    vkDestroyPipeline(dev, hdr.blend, nullptr);
-    vkDestroyRenderPass(dev, hdr.pass, nullptr);
+    for (auto &hdr : variants) {
+        vkDestroyPipeline(dev, hdr.opaque, nullptr);
+        vkDestroyPipeline(dev, hdr.blend, nullptr);
+        vkDestroyRenderPass(dev, hdr.pass, nullptr);
+    }
     vkDestroyPipeline(dev, screenPipeline, nullptr);
     vkDestroyShaderModule(dev, screenVS, nullptr);
     vkDestroyShaderModule(dev, screenFS, nullptr);
@@ -33,8 +44,9 @@ void closeComposition() {
     vkDestroyDescriptorSetLayout(dev, screenSet, nullptr);
     vkDestroySampler(dev, screenSampler, nullptr);
 }
-void scenePass(ScenePipelines &out, VkGraphicsPipelineCreateInfo pc) {
-    VkAttachmentDescription a[2]{};
+void scenePass(ScenePipelines &out, VkGraphicsPipelineCreateInfo pc, VkSampleCountFlagBits samples) {
+    bool multi = samples != VK_SAMPLE_COUNT_1_BIT;
+    VkAttachmentDescription a[3]{};
     for (auto &d : a) {
         d.samples = VK_SAMPLE_COUNT_1_BIT;
         d.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -44,6 +56,13 @@ void scenePass(ScenePipelines &out, VkGraphicsPipelineCreateInfo pc) {
     }
     a[0].format = sceneFormat;
     a[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    a[2] = a[0];
+    a[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    a[0].samples = a[1].samples = samples;
+    if (multi) {
+        a[0].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        a[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    }
     a[1].format = zFormat;
     a[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
     VkAttachmentReference c{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},
@@ -53,6 +72,9 @@ void scenePass(ScenePipelines &out, VkGraphicsPipelineCreateInfo pc) {
     sub.colorAttachmentCount = 1;
     sub.pColorAttachments = &c;
     sub.pDepthStencilAttachment = &z;
+    VkAttachmentReference resolve{2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    if (multi)
+        sub.pResolveAttachments = &resolve;
     constexpr VkPipelineStageFlags stages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
                                             VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
                                             VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
@@ -63,7 +85,7 @@ void scenePass(ScenePipelines &out, VkGraphicsPipelineCreateInfo pc) {
                                {0, VK_SUBPASS_EXTERNAL, stages, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, writes,
                                 VK_ACCESS_SHADER_READ_BIT, 0}};
     VkRenderPassCreateInfo ci{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-    ci.attachmentCount = 2;
+    ci.attachmentCount = multi ? 3 : 2;
     ci.pAttachments = a;
     ci.subpassCount = 1;
     ci.pSubpasses = &sub;
@@ -77,6 +99,9 @@ void scenePass(ScenePipelines &out, VkGraphicsPipelineCreateInfo pc) {
     shaders[1].pSpecializationInfo = &spec;
     pc.pStages = shaders;
     pc.renderPass = out.pass;
+    auto ms = *pc.pMultisampleState;
+    ms.rasterizationSamples = samples;
+    pc.pMultisampleState = &ms;
     auto depthState = *pc.pDepthStencilState;
     pc.pDepthStencilState = &depthState;
     depthState.depthWriteEnable = VK_TRUE;
@@ -92,7 +117,21 @@ void initComposition(VkGraphicsPipelineCreateInfo pc) {
         VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
     if ((props.optimalTilingFeatures & needed) != needed)
         sceneFormat = VK_FORMAT_R8G8B8A8_UNORM;
-    scenePass(hdr, pc);
+    scenePass(variants[1], pc, VK_SAMPLE_COUNT_1_BIT);
+    auto counts = [&](VkFormat fmt, VkImageUsageFlags use) {
+        VkImageFormatProperties caps{};
+        return vkGetPhysicalDeviceImageFormatProperties(gpu, fmt, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+                                                        use, 0, &caps) == VK_SUCCESS
+                   ? caps.sampleCounts
+                   : 0u;
+    };
+    auto supported =
+        counts(sceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &
+        counts(zFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT) &
+        properties.limits.framebufferColorSampleCounts & properties.limits.framebufferDepthSampleCounts;
+    for (auto count : {VK_SAMPLE_COUNT_2_BIT, VK_SAMPLE_COUNT_4_BIT, VK_SAMPLE_COUNT_8_BIT})
+        if (supported & count)
+            scenePass(variants[count], pc, count);
     VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.magFilter = si.minFilter = VK_FILTER_LINEAR;
@@ -137,15 +176,20 @@ void initComposition(VkGraphicsPipelineCreateInfo pc) {
 }
 void screenTargets(Slot &slot, uint32_t w, uint32_t h) {
     auto &s = slot.screen;
-    if (s.width == w && s.height == h)
+    int count = std::max(stats.aa, 1);
+    auto samples = VkSampleCountFlagBits(count);
+    if (s.width == w && s.height == h && s.samples == count)
         return;
     releaseScreen(slot);
     target(s.color, false, w, h, sceneFormat, VK_IMAGE_USAGE_SAMPLED_BIT);
-    target(s.depth, true, w, h, zFormat, VK_IMAGE_USAGE_SAMPLED_BIT);
-    VkImageView views[]{s.color.view, s.depth.view};
+    s.samples = count;
+    target(s.depth, true, w, h, zFormat, VK_IMAGE_USAGE_SAMPLED_BIT, samples);
+    if (count > 1)
+        target(s.multi, false, w, h, sceneFormat, 0, samples);
+    VkImageView views[]{count > 1 ? s.multi.view : s.color.view, s.depth.view, s.color.view};
     VkFramebufferCreateInfo c{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-    c.renderPass = hdr.pass;
-    c.attachmentCount = 2;
+    c.renderPass = variants[count].pass;
+    c.attachmentCount = count > 1 ? 3 : 2;
     c.pAttachments = views;
     c.width = w;
     c.height = h;
@@ -171,7 +215,8 @@ void composite(Slot &slot, const Frame &frame, const VkRenderPassBeginInfo &outp
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, screenPipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, screenLayout, 0, 1, &slot.screen.set, 0,
                             nullptr);
-    glm::vec4 params(frame.post.exposure, frame.post.aces ? 1.f : 0.f, 0, 0);
+    glm::vec4 params(frame.post.hdr ? frame.post.exposure : 0.f,
+                     frame.post.hdr && frame.post.aces ? 1.f : 0.f, stats.aa == 1 ? 1.f : 0.f, 0);
     vkCmdPushConstants(cmd, screenLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params), &params);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     ++stats.drawCalls;

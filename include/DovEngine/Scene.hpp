@@ -57,6 +57,7 @@ struct ShadowSettings {
 struct PostSettings {
     bool hdr=false, aces=true;
     float exposure=0;
+    int aa=0; // 0 off, 1 FXAA, 2/4/8 MSAA
 };
 struct Scene {
     PostSettings post;
