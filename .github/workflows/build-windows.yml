@@ -1,4 +1,3 @@
-
 name: Build DovEngine Windows
 
 on:
@@ -14,8 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 180
-
+    timeout-minutes: 90
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -25,13 +23,26 @@ jobs:
         with:
           version: latest
 
+      - name: Download precompiled Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+
       - name: Configure CMake and dependencies
         shell: pwsh
         run: |
+          $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
+          $manifest.dependencies = @($manifest.dependencies | Where-Object {
+            if ($_ -is [string]) { $_ -ne 'qtbase' } else { $_.name -ne 'qtbase' }
+          })
+          $manifest | ConvertTo-Json -Depth 20 | Set-Content vcpkg.json -Encoding utf8
           $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
           if (-not $env:VCPKG_ROOT) { $env:VCPKG_ROOT = 'C:\vcpkg' }
-          if (-not (Test-Path "$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake")) { throw 'vcpkg toolchain not found' }
-          cmake --preset windows-x64
+          cmake --preset windows-x64 "-DQt6_DIR=$env:QT_ROOT_DIR/lib/cmake/Qt6"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compile Release
@@ -52,13 +63,9 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "$bin/DovEditor.exe", "$bin/DovRuntime.exe" dist
           Get-ChildItem "$bin/*.dll", "$deps/bin/*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination dist -Force
-          if (Test-Path "$bin/platforms") { Copy-Item "$bin/platforms" dist -Recurse -Force }
-          if (-not (Test-Path 'dist/platforms/qwindows.dll')) {
-            $plugin = Get-ChildItem $deps -Recurse -Filter qwindows.dll | Where-Object { $_.FullName -notmatch '[\\/]debug[\\/]' } | Select-Object -First 1
-            if (-not $plugin) { throw 'Qt Windows plugin not found' }
-            New-Item -ItemType Directory -Force dist/platforms | Out-Null
-            Copy-Item $plugin.FullName dist/platforms
-          }
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-translations dist/DovEditor.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path 'dist/platforms/qwindows.dll')) { throw 'Qt Windows plugin not found' }
           Copy-Item examples, docs, README.md dist -Recurse -Force
 
       - name: Upload Windows build
