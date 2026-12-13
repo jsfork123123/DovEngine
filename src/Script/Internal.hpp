@@ -65,7 +65,8 @@ enum Builtin {
     LightColor = -21, CameraColor = -22, SpinSpeed = -23,
     Forward = -24, Right = -25, Up = -26,
     MouseX = -27, MouseY = -28,
-    HasMesh = -29, HasCamera = -30, HasLight = -31, HasSpin = -32
+    HasMesh = -29, HasCamera = -30, HasLight = -31, HasSpin = -32,
+    LightType=-33, LightRange=-34, LightInner=-35, LightOuter=-36, Ambient=-37, EnvironmentPower=-38
 };
 struct Reference {
     int slot = 0;

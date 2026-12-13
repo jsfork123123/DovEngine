@@ -108,6 +108,12 @@ class Runner extends Behaviour:
         camera.background = Vector3(0.1, 0.2, 0.3)
         light.color = Vector3(1, 0.5, 0)
         light.shadows = true
+        light.type = 2
+        light.range = 12
+        light.innerAngle = light.range + 1
+        light.outerAngle = 30
+        sky.ambient = Vector3(0, 0.3, 0)
+        sky.environmentPower = 3
         renderer.roughness = 0.25
         renderer.metallic = 0.75
         spin.degrees = Vector3(0, 0, 0)
@@ -138,6 +144,8 @@ class Runner extends Behaviour:
         check(w.errors() == 0 && multi.at(object).transform.position.x == 1 &&
               multi.at(object).transform.rotation == Vec3(3, 6, 0), "multiple scripts and mouse input");
         check(multi.cameras.at(object).fov == 60 && !multi.cameras.at(object).skybox &&
+              multi.lights.at(object).type==2 && multi.lights.at(object).inner==13 &&
+              multi.lights.at(object).outer==30 && multi.environmentPower==3 && multi.ambient.x==0 &&
               multi.lights.at(object).shadows && multi.meshes.at(object).metallic == .75f &&
               multi.at(object).layer == 3 && multi.meshes.at(object).albedo.x == 1, "component properties");
         multi.scripts.at(object)[1].enabled = false;

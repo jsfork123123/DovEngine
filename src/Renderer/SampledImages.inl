@@ -19,13 +19,13 @@ VkPhysicalDeviceFeatures enabled{};
 VkPhysicalDeviceProperties properties{};
 
 void initImages() {
-    VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 6,
+    VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 7,
                                          VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     layoutInfo.bindingCount = 1;
     layoutInfo.pBindings = &binding;
     VK_OK(vkCreateDescriptorSetLayout(dev, &layoutInfo, nullptr, &sampledLayout));
-    VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 6144};
+    VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 7168};
     VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     poolInfo.maxSets = 1024;
     poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
@@ -185,8 +185,8 @@ VkDescriptorSet bindMaterial(const MaterialTextures &keys, VkCommandBuffer cmd) 
             samples.at(key).lastUse = stats.frames;
         return s.set;
     }
-    VkDescriptorImageInfo infos[6];
-    for (int i = 0; i < 6; ++i)
+    VkDescriptorImageInfo infos[7];
+    for (int i = 0; i < 7; ++i)
         infos[i] = sample(keys[i], cmd);
     VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     alloc.descriptorPool = sampledPool;
@@ -196,7 +196,7 @@ VkDescriptorSet bindMaterial(const MaterialTextures &keys, VkCommandBuffer cmd) 
 
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     write.dstSet = s.set;
-    write.descriptorCount = 6;
+    write.descriptorCount = 7;
     write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     write.pImageInfo = infos;
     vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);

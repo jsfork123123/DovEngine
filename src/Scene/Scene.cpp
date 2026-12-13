@@ -204,7 +204,8 @@ std::string Scene::serialize() const {
             j["spin"] = arr(spins.at(i).degrees);
         if (lights.contains(i)) {
             auto &l = lights.at(i);
-            j["light"] = {{"color", arr(l.color)}, {"intensity", l.intensity}};
+            j["light"] = {{"color", arr(l.color)}, {"intensity", l.intensity},
+                          {"type", l.type}, {"range",l.range},{"inner",l.inner},{"outer",l.outer}};
             if (l.shadows)
                 j["light"]["shadows"] = true;
         }
@@ -223,13 +224,17 @@ std::string Scene::serialize() const {
         }
         nodes.push_back(j);
     }
-    return J{{"format", 1}, {"objects", nodes}}.dump(2);
+    return J{{"format", 1}, {"objects", nodes},{"ambient",arr(ambient)},{"environment",environment},
+             {"environmentPower",environmentPower}}.dump(2);
 }
 Scene Scene::parse(std::string_view data) {
     auto doc = J::parse(data);
     if (doc.at("format") != 1 || !doc.at("objects").is_array())
         throw std::runtime_error("Invalid scene format");
     Scene s;
+    if(doc.contains("ambient"))s.ambient=vec(doc.at("ambient"));
+    s.environment=doc.value("environment","");
+    s.environmentPower=doc.value("environmentPower",1.f);
     std::set<Id> seen;
     for (auto &j : doc.at("objects")) {
         Id id = j.at("id");
@@ -274,7 +279,9 @@ Scene Scene::parse(std::string_view data) {
             s.spins[id] = {vec(j.at("spin"))};
         if (j.contains("light")) {
             auto &l = j.at("light");
-            s.lights[id] = {vec(l.at("color")), l.at("intensity"), l.value("shadows", false)};
+            s.lights[id] = {vec(l.at("color")), l.at("intensity"), l.value("shadows", false),
+                            std::clamp(l.value("type",0),0,2), std::max(.01f,l.value("range",10.f)),
+                            std::clamp(l.value("inner",20.f),0.f,89.f),std::clamp(l.value("outer",35.f),.1f,89.f)};
         }
     }
     for (auto &o : s.objects)

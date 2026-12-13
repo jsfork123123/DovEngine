@@ -25,3 +25,13 @@ The indexed path samples device-local images through combined image/sampler desc
 Indexed Vulkan draws sample albedo, tangent-space normal, metalness, roughness, occlusion and emission textures. Color maps use sRGB decoding. Scalar maps use the red channel. UV tiling, offset, alpha cutoff, opacity and double-sided lighting are saved in scenes and .dovmat assets. Transparent batches are sorted by center and do not write depth. Intersecting transparent geometry can still sort incorrectly. The Inspector renders a small offscreen material sphere on edits. Blending still targets the display attachment until the HDR stage.
 
 25 tests passed under Linux software Vulkan with synchronization validation, including a mixed swapchain and preview test, material round trips, alpha masks and image comparisons. Windows x64 cross-build and 14 PE checks passed. Native Windows execution and hardware timings are pending.
+
+## 0.2.9 · Lighting
+
+Add a light component, choose Directional, Point or Spot and rotate the object's local negative Z axis toward the subject. Range is in world units. Spot cones use half angles in degrees. Linear light intensity falls off with inverse squared distance and a smooth range cutoff. Scenes without lights keep the default sun.
+
+Under Scene Lighting, select a 2:1 equirectangular image from Assets/Textures. The indexed Vulkan renderer samples the environment at the normal for diffuse light and reflection direction for highlights, with a roughness-dependent mip level. This is a mip approximation, without GGX preconvolution. The legacy OpenGL path supports direct lighting only.
+
+Scripts can read and write light.type (0 directional, 1 point, 2 spot), light.intensity, light.color, light.range, light.innerAngle, light.outerAngle, light.shadows, sky.ambient and sky.environmentPower.
+
+26 tests passed including two simultaneous light colors, point attenuation and cutoff, spot rejection, ambient contribution, diffuse and metallic environment response, persistence and script access. Vulkan synchronization validation ran on Linux software Vulkan. Windows x64 cross-build and import checks passed.

@@ -42,6 +42,8 @@ struct Light {
     Vec3 color{1};
     float intensity = 1;
     bool shadows = false;
+    int type = 0; // 0 directional, 1 point, 2 spot
+    float range = 10, inner = 20, outer = 35;
 };
 struct ScriptComponent {
     std::string file;
@@ -49,6 +51,9 @@ struct ScriptComponent {
     bool enabled = true;
 };
 struct Scene {
+    Vec3 ambient{.18f};
+    std::string environment;
+    float environmentPower=1;
     std::vector<Object> objects;
     std::map<Id, Mesh> meshes;
     std::map<Id, Camera> cameras;

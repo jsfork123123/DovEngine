@@ -286,18 +286,57 @@ void Editor::inspect() {
     }
     if (scene.lights.contains(id)) {
         auto &light = scene.lights.at(id);
-        section("DIRECTIONAL LIGHT", [this, id] { scene.lights.erase(id); });
-        auto shadows = new QCheckBox("Shadows");
-        shadows->setChecked(light.shadows);
-        layout->addWidget(shadows);
-        connect(shadows, &QCheckBox::toggled, this, [this, id](bool b) {
-            scene.lights.at(id).shadows = b;
-            commit(false);
+        section("LIGHT", [this, id] { scene.lights.erase(id); });
+        auto type = new QComboBox;
+        type->addItems({"Directional", "Point", "Spot"});
+        type->setCurrentIndex(light.type);
+        layout->addWidget(type);
+        connect(type, &QComboBox::activated, this, [this, id](int i) {
+            scene.lights.at(id).type = i;
+            commit();
         });
+        auto field = [&](QString name, float &v, float lo, float hi, float step = .1f) {
+            auto line = row();
+            line->addWidget(label(name, "muted"));
+            number(line, v, lo, hi, step);
+        };
+        if (light.type)
+            field("Range", light.range, .01, 100000);
+        if (light.type == 2) {
+            field("Inner angle", light.inner, 0, 89);
+            field("Outer angle", light.outer, .1, 89);
+        }
+        if (!light.type) {
+            auto shadows = new QCheckBox("Shadows");
+            shadows->setChecked(light.shadows);
+            layout->addWidget(shadows);
+            connect(shadows, &QCheckBox::toggled, this, [this, id](bool b) {
+                scene.lights.at(id).shadows = b;
+                commit(false);
+            });
+        }
         color("Color", light.color);
         auto line = row();
         line->addWidget(label("Intensity", "muted"));
-        number(line, light.intensity, 0, 10, .05);
+        number(line, light.intensity, 0, 100000, .05);
+        section("SCENE LIGHTING");
+        color("Ambient", scene.ambient);
+        field("Environment power", scene.environmentPower, 0, 100000);
+        auto env = new QComboBox;
+        env->addItem("No environment");
+        env->addItems(
+            QDir(showPath(project.root() / "Assets/Textures"))
+                .entryList({"*.png", "*.jpg", "*.jpeg", "*.ppm", "*.bmp", "*.tga"}, QDir::Files, QDir::Name));
+        if (!scene.environment.empty()) {
+            if (env->findText(q(scene.environment)) < 0)
+                env->addItem(q(scene.environment));
+            env->setCurrentText(q(scene.environment));
+        }
+        layout->addWidget(env);
+        connect(env, &QComboBox::activated, this, [this, env](int i) {
+            scene.environment = i ? env->currentText().toStdString() : "";
+            commit(false);
+        });
     }
     if (scene.cameras.contains(id)) {
         auto &c = scene.cameras.at(id);
@@ -435,7 +474,7 @@ void Editor::inspect() {
     if (!scene.cameras.contains(id))
         choices << "Camera";
     if (!scene.lights.contains(id))
-        choices << "Directional Light";
+        choices << "Directional Light" << "Point Light" << "Spot Light";
     if (!choices.isEmpty()) {
         layout->addSpacing(7);
         layout->addWidget(button(
@@ -476,8 +515,8 @@ void Editor::inspect() {
                     scene.spins[id] = {};
                 else if (k == "Camera")
                     scene.cameras[id] = {};
-                else if (k == "Directional Light")
-                    scene.lights[id] = {};
+                else if (k == "Directional Light" || k == "Point Light" || k == "Spot Light")
+                    scene.lights[id].type = k == "Point Light" ? 1 : k == "Spot Light" ? 2 : 0;
                 else
                     scene.meshes[id] = {};
                 commit();

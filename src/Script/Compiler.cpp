@@ -72,6 +72,9 @@ const Symbols builtins = {{"transform.position", {Position, Vec}},
                           {"Time.time", {Elapsed}},
                           {"Time.deltaTime", {Delta}},
                           {"light.intensity", {LightPower}},
+                          {"light.type", {LightType}}, {"light.range", {LightRange}},
+                          {"light.innerAngle", {LightInner}}, {"light.outerAngle", {LightOuter}},
+                          {"sky.ambient", {Ambient,Vec}}, {"sky.environmentPower", {EnvironmentPower}},
                           {"renderer.roughness", {Roughness}}, {"renderer.metallic", {Metallic}},
                           {"light.shadows", {LightShadows}}, {"light.color", {LightColor, Vec}},
                           {"camera.fov", {CameraFov}}, {"camera.nearPlane", {CameraNear}},
@@ -281,7 +284,7 @@ class Compiler {
                 auto name = t.next();
                 auto ref = lookup(t, name);
                 if (ref.slot == Elapsed || ref.slot == Delta || ref.slot == Forward || ref.slot == Right ||
-                    ref.slot == Up || ref.slot == MouseX || ref.slot == MouseY || ref.slot <= HasMesh)
+                    ref.slot == Up || ref.slot == MouseX || ref.slot == MouseY || (ref.slot <= HasMesh && ref.slot >= HasSpin))
                     t.fail("Read-only property");
                 auto assign = t.next();
                 if (assign != "=" && assign != "+=" && assign != "-=" && assign != "*=" && assign != "/=")

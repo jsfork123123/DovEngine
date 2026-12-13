@@ -71,9 +71,10 @@ struct Context {
             if (scene.meshes.contains(self.id))
                 return scene.meshes.at(self.id).albedo;
             error("renderer.color requires a Mesh Renderer");
+        case Ambient: return scene.ambient;
         case LightColor:
             if (scene.lights.contains(self.id)) return scene.lights.at(self.id).color;
-            error("light.color requires a Directional Light");
+            error("light.color requires a Light");
         case CameraColor:
             if (scene.cameras.contains(self.id)) return scene.cameras.at(self.id).background;
             error("camera.background requires a Camera");
@@ -93,7 +94,7 @@ struct Context {
         return scene.meshes.at(self.id);
     }
     Light &localLight() {
-        if (!scene.lights.contains(self.id)) error("light property requires a Directional Light");
+        if (!scene.lights.contains(self.id)) error("light property requires a Light");
         return scene.lights.at(self.id);
     }
     float &scalar(int index) {
@@ -103,6 +104,10 @@ struct Context {
             return elapsed;
         switch (index) {
         case LightPower: return localLight().intensity;
+        case LightRange: return localLight().range;
+        case LightInner: return localLight().inner;
+        case LightOuter: return localLight().outer;
+        case EnvironmentPower: return scene.environmentPower;
         case Roughness: return localMesh().roughness;
         case Metallic: return localMesh().metallic;
         case CameraFov: return localCamera().fov;
@@ -121,6 +126,8 @@ struct Context {
         switch (r.slot) {
         case MouseX: return Vec3(mouse.x);
         case MouseY: return Vec3(mouse.y);
+        case LightType: return Vec3(float(localLight().type));
+        case LightRange: case LightInner: case LightOuter: case EnvironmentPower: return Vec3(scalar(r.slot));
         case LightShadows: return Vec3(float(localLight().shadows));
         case CameraOrtho: return Vec3(float(localCamera().orthographic));
         case CameraSky: return Vec3(float(localCamera().skybox));
@@ -162,7 +169,11 @@ struct Context {
         case CameraSize: localCamera().orthoSize = glm::clamp(v.x, .01f, 100000.f); return;
         case Roughness: case Metallic: case Clouds:
             scalar(r.slot) = glm::clamp(v.x, 0.f, 1.f); return;
-        case LightPower: scalar(r.slot) = glm::clamp(v.x, 0.f, 10.f); return;
+        case LightType: localLight().type=std::clamp(int(v.x),0,2); return;
+        case LightRange: scalar(r.slot)=glm::clamp(v.x,.01f,100000.f); return;
+        case LightInner: scalar(r.slot)=glm::clamp(v.x,0.f,89.f); return;
+        case LightOuter: scalar(r.slot)=glm::clamp(v.x,.1f,89.f); return;
+        case EnvironmentPower: case LightPower: scalar(r.slot) = glm::clamp(v.x, 0.f, 100000.f); return;
         case Hour: scalar(r.slot) = glm::mod(v.x, 24.f); return;
         case Forward: case Right: case Up: case MouseX: case MouseY:
         case HasMesh: case HasCamera: case HasLight: case HasSpin: case Delta: case Elapsed:
@@ -177,7 +188,7 @@ struct Context {
         }
         if (r.slot == Scale && glm::any(glm::lessThan(glm::abs(v), Vec3(.0001f))))
             error("Scale cannot be zero");
-        if (r.slot == Color || r.slot == LightColor || r.slot == CameraColor)
+        if (r.slot == Color || r.slot == LightColor || r.slot == Ambient || r.slot == CameraColor)
             v = glm::clamp(v, Vec3(0), Vec3(1));
         if (r.slot == Position) {
             Physics::setPosition(scene, self.id, v);

@@ -147,17 +147,39 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
     f.clear = cam.background;
     bool shadows = false;
     Vec3 sun = glm::normalize(Vec3(1, 2, 1)), light(0.7f);
+    // Keep the first ten words compatible with the legacy atlas. Follow with
+    // a lighting header and 16 words per light, shared by every draw.
+    std::vector<std::pair<Mat4, Light>> lights;
     for (auto &o : s.objects)
-        if (s.lights.contains(o.id) && s.enabled(o.id)) {
-            auto &l = s.lights.at(o.id);
-            sun = glm::normalize(Vec3(s.world(o.id)[2]));
-            light = l.color * l.intensity;
-            shadows = l.shadows;
-            break;
-        }
-    for (Vec3 v : {sun, Vec3(world[3]), light})
+        if (s.lights.contains(o.id) && s.enabled(o.id))
+            lights.emplace_back(s.world(o.id), s.lights.at(o.id));
+    if (!lights.empty()) {
+        auto &[transform, l] = lights.front();
+        sun = glm::normalize(Vec3(transform[2]));
+        light = l.color * l.intensity;
+        shadows = l.shadows && l.type == 0;
+    }
+    auto scalar = [&](float v) { f.texels.push_back(std::bit_cast<uint32_t>(v)); };
+    auto vec = [&](Vec3 v) {
         for (int i = 0; i < 3; i++)
-            f.texels.push_back(std::bit_cast<uint32_t>(v[i]));
+            scalar(v[i]);
+    };
+    vec(sun);
+    vec(Vec3(world[3]));
+    vec(light);
+    f.texels.push_back(uint32_t(lights.size()));
+    vec(s.ambient);
+    scalar(!indexed || s.environment.empty() ? 0.f : s.environmentPower);
+    for (auto &[transform, l] : lights) {
+        vec(Vec3(transform[3]));
+        scalar(l.range);
+        vec(glm::normalize(Vec3(transform[2])));
+        f.texels.push_back(l.type);
+        vec(glm::max(l.color, Vec3(0)) * std::max(l.intensity, 0.f));
+        scalar(glm::cos(glm::radians(std::min(l.inner, l.outer - .05f))));
+        scalar(glm::cos(glm::radians(l.outer)));
+        f.texels.insert(f.texels.end(), 3, 0);
+    }
     if (grid) {
         for (int k = -24; k <= 24; k++)
             for (int j : {0, 1}) {
@@ -216,6 +238,10 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
             material.x = -1;
         if (indexed) {
             MaterialTextures keys{};
+            if (!s.environment.empty() && s.environmentPower > 0) {
+                Assets::texture(s.environment);
+                keys[6] = {s.environment, Sampling{2, 0}};
+            }
             if (!mesh.texture.empty())
                 keys[0] = {mesh.texture, mesh.sampling};
             for (unsigned k = 0; k < 5; k++)

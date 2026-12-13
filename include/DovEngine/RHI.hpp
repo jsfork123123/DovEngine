@@ -28,7 +28,7 @@ struct TextureKey {
     bool srgb = true;
     auto operator<=>(const TextureKey &) const = default;
 };
-using MaterialTextures = std::array<TextureKey, 6>;
+using MaterialTextures = std::array<TextureKey, 7>;
 struct Batch {
     std::shared_ptr<const IndexedMesh> mesh;
     std::vector<Instance> instances;

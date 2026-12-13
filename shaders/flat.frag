@@ -9,7 +9,7 @@ layout(location=0) out vec4 outColor;
 layout(std430,binding=0) readonly buffer Atlas { uint pixels[]; };
 
 #ifdef VULKAN
-layout(set=1,binding=0) uniform sampler2D maps[6];
+layout(set=1,binding=0) uniform sampler2D maps[7];
 layout(location=6) flat in vec4 glow;
 layout(location=7) flat in vec4 options;
 vec3 encodeSRGB(vec3 c){
@@ -41,9 +41,8 @@ float visibility(float nl){
 }
 vec3 unit(vec3 v){return v*inversesqrt(max(dot(v,v),1.e-12));}
 // Cook-Torrance direct light, GGX normal distribution and Schlick approximations.
-vec3 shade(vec3 albedo,vec3 n,vec2 rm,float ao){
-    vec3 l=fetch3(1u), v=unit(fetch3(4u)-world), h=unit(v+l);
-    if(dot(v,n)<0.0)n=-n;
+vec3 directBRDF(vec3 albedo,vec3 n,vec2 rm,vec3 v,vec3 l){
+    vec3 h=unit(v+l);
     float nl=max(dot(n,l),0.0),nv=max(dot(n,v),0.001),nh=max(dot(n,h),0.0);
     float r=clamp(rm.x,0.08,1.0),metal=clamp(rm.y,0.0,1.0);
     float a2=r*r*r*r;
@@ -56,8 +55,50 @@ vec3 shade(vec3 albedo,vec3 n,vec2 rm,float ao){
     vec3 fresnel=f0+(1.0-f0)*pow(clamp(1.0-dot(v,h),0.0,1.0),5.0);
     vec3 spec=distribution*masking*fresnel/max(4.0*nl*nv,0.001);
     vec3 diffuse=(1.0-fresnel)*(1.0-metal)*albedo/3.14159265;
-    vec3 ambient=albedo*.18+metal*f0*.08;
-    vec3 radiance=ambient*ao+(diffuse+spec)*fetch3(7u)*nl*visibility(nl)*3.1;
+    return (diffuse+spec)*nl*3.1;
+}
+#ifdef VULKAN
+vec3 probe(vec3 dir,float lod){
+    vec2 p=vec2(atan(dir.z,dir.x+1e-8)*.15915494+.5,acos(clamp(dir.y,-1.,1.))*.31830989);
+    float h=.5/float(textureSize(maps[6],0).y);
+    return textureLod(maps[6],vec2(p.x,clamp(p.y,h,1.-h)),lod).rgb;
+}
+#endif
+vec3 shade(vec3 albedo,vec3 n,vec2 rm,float ao){
+    vec3 v=unit(fetch3(4u)-world);
+    if(dot(v,n)<0.0)n=-n;
+    float metal=clamp(rm.y,0.,1.);
+    vec3 f0=mix(vec3(.04),albedo,metal);
+    vec3 indirect=fetch3(11u)*(albedo+metal*f0*.4444444);
+#ifdef VULKAN
+    float env=uintBitsToFloat(pixels[14]);
+    if(env>0.){
+        float levels=float(textureQueryLevels(maps[6])-1);
+        vec3 fresnel=f0+(1.-f0)*pow(1.-clamp(dot(n,v),0.,1.),5.);
+        indirect+=env*((1.-metal)*(1.-fresnel)*albedo*probe(n,max(0.,levels-2.))
+                     +fresnel*probe(reflect(-v,n),clamp(rm.x,0.,1.)*levels));
+    }
+#endif
+    vec3 radiance=indirect*ao;
+    if(pixels[10]==0u)
+        radiance+=directBRDF(albedo,n,rm,v,fetch3(1u))*fetch3(7u);
+    for(uint i=0u;i<pixels[10];++i){
+        uint b=15u+16u*i;
+        uint type=pixels[b+7u];
+        vec3 axis=fetch3(b+4u),l=axis;
+        float falloff=1.;
+        if(type!=0u){
+            vec3 delta=fetch3(b)-world;
+            float d2=dot(delta,delta),range=uintBitsToFloat(pixels[b+3u]);
+            if(d2>=range*range)continue;
+            l=unit(delta);
+            float edge=1.-pow(d2/(range*range),2.);
+            falloff=edge*edge/max(.01,d2);
+            if(type==2u)falloff*=smoothstep(uintBitsToFloat(pixels[b+12u]),uintBitsToFloat(pixels[b+11u]),dot(axis,l));
+        }
+        if(i==0u)falloff*=visibility(max(dot(n,l),0.));
+        radiance+=directBRDF(albedo,n,rm,v,l)*fetch3(b+8u)*falloff;
+    }
     return radiance;
 }
 // The sky is evaluated on view directions, independently of camera translation.
