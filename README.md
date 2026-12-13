@@ -1,8 +1,8 @@
-# DovEngine 0.2.1 · Anteprima sorgenti
+# DovEngine 0.2.2
 
-**Sviluppo 0.2.5, fase 1:** Vulkan è il backend predefinito; OpenGL è deprecato. Vedi [roadmap 0.2.5](docs/Update-0.2.5.md).
+**0.2.2:** Vulkan è il backend predefinito; OpenGL è deprecato. Vedi [roadmap](docs/Update-0.2.5.md). La build Windows del codice di questa versione ha superato la compilazione e i test non grafici (run 49141431681).
 
-**Aggiornamento non compilato:** ombre indipendenti dal culling della camera, più script per oggetto e nuove API DovScript. Vedi [note di aggiornamento e verifica](docs/Update-0.2.1.md). Gli screenshot, i pacchetti Windows e i risultati storici citati nel resto di questo README si riferiscono alla 0.2.0.
+**Modifiche della 0.2.1:** ombre indipendenti dal culling della camera, più script per oggetto e nuove API DovScript. Vedi [note di aggiornamento e verifica](docs/Update-0.2.1.md). Gli screenshot, i pacchetti Windows e i risultati storici citati nel resto di questo README si riferiscono alla 0.2.0.
 
 DovEngine è un motore desktop indipendente in C++20. La versione 0.2.0 aggiunge il primo compilatore DovScript con una macchina virtuale, un editor di codice, il controllo del cielo e una scena di volo interattiva.
 

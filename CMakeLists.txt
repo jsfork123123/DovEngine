@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(DovEngine VERSION 0.2.1 LANGUAGES C CXX)
+project(DovEngine VERSION 0.2.2 LANGUAGES C CXX)
 if(WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "DovEngine requires Windows x64")
 endif()

@@ -122,7 +122,7 @@ jobs:
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
-          name: DovEngine-0.2.1-Windows-x64
+          name: DovEngine-0.2.2-Windows-x64
           path: dist/
           if-no-files-found: error
           retention-days: 7
