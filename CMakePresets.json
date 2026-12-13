@@ -1,0 +1,24 @@
+{
+  "version": 5,
+  "configurePresets": [
+    {
+      "name": "windows-x64",
+      "displayName": "Windows x64 / Visual Studio 2022 / vcpkg",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/out/windows-x64",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "BUILD_TESTING": "ON",
+        "DOV_EDITOR": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {"name":"windows-x64","configurePreset":"windows-x64","configuration":"Release"}
+  ],
+  "testPresets": [
+    {"name":"windows-x64","configurePreset":"windows-x64","configuration":"Release","output":{"outputOnFailure":true}}
+  ]
+}

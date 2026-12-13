@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "objects": [
+    {
+      "active": true,
+      "camera": {
+        "clear": [
+          0.07500000298023224,
+          0.10000000149011612,
+          0.15000000596046448
+        ],
+        "far": 500.0,
+        "fov": 55.0,
+        "near": 0.05000000074505806,
+        "ortho": true,
+        "size": 6.0
+      },
+      "id": "158319c3-fff7-45ab-a24b-b267513a1dd8",
+      "layer": 0,
+      "name": "Main Camera",
+      "parent": "",
+      "position": [
+        0.0,
+        0.0,
+        10.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "Untagged"
+    }
+  ]
+}

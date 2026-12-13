@@ -1,0 +1,96 @@
+#pragma once
+#include <DovEngine/Script.hpp>
+namespace Dov::Script {
+enum class Type { Number, Vector };
+enum class Op {
+    Constant,
+    Load,
+    Store,
+    Jump,
+    BranchFalse,
+    Return,
+    Vec,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Negate,
+    Less,
+    Greater,
+    LessEq,
+    GreaterEq,
+    Equal,
+    Different,
+    And,
+    Or,
+    Not,
+    Sin,
+    Cos,
+    Abs,
+    Sqrt,
+    Min,
+    Max,
+    Clamp,
+    Axis,
+    Key,
+    Pressed,
+    Released,
+    Floor,
+    Ceil,
+    Atan2,
+    Lerp,
+    Tan,
+    Pow,
+    VecLength,
+    VecNormalize,
+    VecDot,
+    VecCross,
+    Text,
+    Print,
+    PrintVec
+};
+enum Builtin {
+    Position = -1,
+    Rotation = -2,
+    Scale = -3,
+    Color = -4,
+    Hour = -5,
+    Clouds = -6,
+    Elapsed = -7,
+    Delta = -8,
+    LightPower = -9,
+    Roughness = -10, Metallic = -11, LightShadows = -12,
+    CameraFov = -13, CameraNear = -14, CameraFar = -15, CameraSize = -16,
+    CameraOrtho = -17, CameraSky = -18, ObjectActive = -19, ObjectLayer = -20,
+    LightColor = -21, CameraColor = -22, SpinSpeed = -23,
+    Forward = -24, Right = -25, Up = -26,
+    MouseX = -27, MouseY = -28,
+    HasMesh = -29, HasCamera = -30, HasLight = -31, HasSpin = -32
+};
+struct Reference {
+    int slot = 0;
+    Type type = Type::Number;
+    int part = -1;
+};
+struct Instruction {
+    Op op;
+    int line;
+    Reference variable{};
+    Vec3 value{};
+    std::string text;
+    size_t target = 0;
+};
+using Block = std::vector<Instruction>;
+struct Program {
+    std::map<std::string, Block> events;
+    std::map<std::string, float> exposed;
+    std::map<std::string, int> overrides;
+    std::vector<Vec3> initial;
+};
+struct Statement {
+    int line;
+    std::vector<std::string> tokens;
+    std::vector<Statement> body;
+};
+std::vector<Statement> parse(std::string_view text);
+} // namespace Dov::Script

@@ -1,0 +1,476 @@
+#include "Internal.hpp"
+#include <algorithm>
+#include <cmath>
+#include <sstream>
+namespace Dov::Script {
+fs::path location(const fs::path &directory, const std::string &filename) {
+    auto part = utf8Path(filename);
+    if (filename.size() > 175 || part.has_root_path() || part.has_parent_path() ||
+        part.extension() != ".dovscript" || filename.find_first_of("/\\:") != filename.npos ||
+        filename.find('\0') != filename.npos)
+        throw std::runtime_error("Expected a .dovscript filename inside Assets/Scripts");
+    auto file = directory / part;
+    if (fs::is_symlink(file) || fs::is_symlink(directory))
+        throw std::runtime_error("Script links are not supported");
+    return file;
+}
+std::string source(const fs::path &directory, const std::string &filename) {
+    auto path = location(directory, filename);
+    if (!fs::is_regular_file(path))
+        throw std::runtime_error("Missing Assets/Scripts/" + filename);
+    if (fs::file_size(path) > 65536)
+        throw Diagnostic(1, "Script exceeds 64 KiB");
+    return read(path);
+}
+std::string starter(const std::string &name) {
+    return "import dov.engine\nimport dov.input\n\nclass " + name + R"( extends Behaviour:
+    public float speed = 4
+    public float turn = 45
+
+    override void start():
+        Debug.log("Ready! Move with WASD.")
+
+    override void update(float deltaTime):
+        float x = Input.getAxis("Horizontal")
+        float z = Input.getAxis("Vertical")
+        transform.position += Vector3(x, 0, -z) * speed * deltaTime
+        transform.rotation.y += turn * deltaTime
+)";
+}
+namespace {
+struct Instance {
+    Id id;
+    size_t index;
+    std::string file;
+    Code code;
+    std::vector<Vec3> slots;
+    bool started = false, active = false, failed = false;
+    int messages = 0;
+};
+struct Context {
+    Scene &scene;
+    Instance &self;
+    const Keys &keys;
+    const Keys &previous;
+    float dt, elapsed;
+    glm::vec2 mouse;
+    int line{};
+    bool held(const std::string &k) const { return keys.contains(k); }
+    [[noreturn]] void error(const std::string &text) const { throw Diagnostic(line, text); }
+    Vec3 &vec(int index) {
+        auto &transform = scene.at(self.id).transform;
+        switch (index) {
+        case Position:
+            return transform.position;
+        case Rotation:
+            return transform.rotation;
+        case Scale:
+            return transform.scale;
+        case Color:
+            if (scene.meshes.contains(self.id))
+                return scene.meshes.at(self.id).albedo;
+            error("renderer.color requires a Mesh Renderer");
+        case LightColor:
+            if (scene.lights.contains(self.id)) return scene.lights.at(self.id).color;
+            error("light.color requires a Directional Light");
+        case CameraColor:
+            if (scene.cameras.contains(self.id)) return scene.cameras.at(self.id).background;
+            error("camera.background requires a Camera");
+        case SpinSpeed:
+            if (scene.spins.contains(self.id)) return scene.spins.at(self.id).degrees;
+            error("spin.degrees requires a Spin component");
+        default:
+            return self.slots.at(size_t(index));
+        }
+    }
+    Camera &localCamera() {
+        if (!scene.cameras.contains(self.id)) error("camera property requires a Camera");
+        return scene.cameras.at(self.id);
+    }
+    Mesh &localMesh() {
+        if (!scene.meshes.contains(self.id)) error("renderer property requires a Mesh Renderer");
+        return scene.meshes.at(self.id);
+    }
+    Light &localLight() {
+        if (!scene.lights.contains(self.id)) error("light property requires a Directional Light");
+        return scene.lights.at(self.id);
+    }
+    float &scalar(int index) {
+        if (index == Delta)
+            return dt;
+        if (index == Elapsed)
+            return elapsed;
+        switch (index) {
+        case LightPower: return localLight().intensity;
+        case Roughness: return localMesh().roughness;
+        case Metallic: return localMesh().metallic;
+        case CameraFov: return localCamera().fov;
+        case CameraNear: return localCamera().nearPlane;
+        case CameraFar: return localCamera().farPlane;
+        case CameraSize: return localCamera().orthoSize;
+        default: break;
+        }
+        auto camera = scene.camera();
+        if (!camera)
+            error("No active camera for sky");
+        auto &cam = scene.cameras.at(*camera);
+        return index == Hour ? cam.hour : cam.clouds;
+    }
+    Vec3 fetch(Reference r) {
+        switch (r.slot) {
+        case MouseX: return Vec3(mouse.x);
+        case MouseY: return Vec3(mouse.y);
+        case LightShadows: return Vec3(float(localLight().shadows));
+        case CameraOrtho: return Vec3(float(localCamera().orthographic));
+        case CameraSky: return Vec3(float(localCamera().skybox));
+        case ObjectActive: return Vec3(float(scene.at(self.id).active));
+        case ObjectLayer: return Vec3(float(scene.at(self.id).layer));
+        case HasMesh: return Vec3(float(scene.meshes.contains(self.id)));
+        case HasCamera: return Vec3(float(scene.cameras.contains(self.id)));
+        case HasLight: return Vec3(float(scene.lights.contains(self.id)));
+        case HasSpin: return Vec3(float(scene.spins.contains(self.id)));
+        case Forward: case Right: case Up: {
+            const auto m = scene.at(self.id).transform.orientation();
+            Vec3 v = r.slot == Forward ? -Vec3(m[2]) : r.slot == Right ? Vec3(m[0]) : Vec3(m[1]);
+            return r.part < 0 ? v : Vec3(v[r.part]);
+        }
+        default: break;
+        }
+        if (r.slot <= Hour && r.slot >= CameraSize)
+            return Vec3(scalar(r.slot));
+        auto &v = vec(r.slot);
+        return r.part < 0 ? v : Vec3(v[r.part]);
+    }
+    void assign(Reference r, Vec3 v) {
+        for (int i = 0; i < 3; i++)
+            if (!(std::abs(v[i]) <= 1.e7f))
+                error("Value out of range");
+        switch (r.slot) {
+        case LightShadows: localLight().shadows = v.x != 0; return;
+        case CameraOrtho: localCamera().orthographic = v.x != 0; return;
+        case CameraSky: localCamera().skybox = v.x != 0; return;
+        case ObjectActive: scene.at(self.id).active = v.x != 0; return;
+        case ObjectLayer: scene.at(self.id).layer = int(glm::clamp(v.x, 0.f, 31.f)); return;
+        case CameraNear:
+            if (!(v.x > 0 && v.x < localCamera().farPlane)) error("Invalid camera near plane");
+            localCamera().nearPlane = v.x; return;
+        case CameraFar:
+            if (!(v.x > localCamera().nearPlane)) error("Invalid camera far plane");
+            localCamera().farPlane = v.x; return;
+        case CameraFov: localCamera().fov = glm::clamp(v.x, 1.f, 178.f); return;
+        case CameraSize: localCamera().orthoSize = glm::clamp(v.x, .01f, 100000.f); return;
+        case Roughness: case Metallic: case Clouds:
+            scalar(r.slot) = glm::clamp(v.x, 0.f, 1.f); return;
+        case LightPower: scalar(r.slot) = glm::clamp(v.x, 0.f, 10.f); return;
+        case Hour: scalar(r.slot) = glm::mod(v.x, 24.f); return;
+        case Forward: case Right: case Up: case MouseX: case MouseY:
+        case HasMesh: case HasCamera: case HasLight: case HasSpin: case Delta: case Elapsed:
+            error("Read-only property");
+        default: break;
+        }
+        auto &to = vec(r.slot);
+        if (r.part >= 0) {
+            float a = v.x;
+            v = to;
+            v[r.part] = a;
+        }
+        if (r.slot == Scale && glm::any(glm::lessThan(glm::abs(v), Vec3(.0001f))))
+            error("Scale cannot be zero");
+        if (r.slot == Color || r.slot == LightColor || r.slot == CameraColor)
+            v = glm::clamp(v, Vec3(0), Vec3(1));
+        to = v;
+    }
+    void message(const std::string &s) {
+        if (self.messages++ < 10)
+            log(self.file + "  " + s.substr(0, 512));
+    }
+    void execute(const Block &code) {
+        std::vector<Vec3> stack;
+        stack.reserve(16);
+        auto pop = [&]() {
+            if (stack.empty())
+                error("Empty stack");
+            auto v = stack.back();
+            stack.pop_back();
+            return v;
+        };
+        auto num = [&](float x) { stack.push_back(Vec3(x)); };
+        int remaining = 12000;
+        for (size_t pc = 0; pc < code.size();) {
+            const auto &op = code[pc++];
+            line = op.line;
+            if (--remaining <= 0)
+                error("Instruction limit reached. Check the loop condition.");
+            switch (op.op) {
+            case Op::Load:
+                stack.push_back(fetch(op.variable));
+                break;
+            case Op::Store:
+                assign(op.variable, pop());
+                break;
+            case Op::Constant:
+                stack.push_back(op.value);
+                break;
+            case Op::Return:
+                return;
+            case Op::Jump:
+                pc = op.target;
+                break;
+            case Op::BranchFalse:
+                if (!pop().x)
+                    pc = op.target;
+                break;
+            case Op::Vec: {
+                float z = pop().x, y = pop().x, x = pop().x;
+                stack.emplace_back(x, y, z);
+                break;
+            }
+            case Op::Negate:
+                stack.push_back(-pop());
+                break;
+            case Op::Not:
+                num(!pop().x);
+                break;
+            case Op::Sin:
+                num(std::sin(pop().x));
+                break;
+            case Op::Cos:
+                num(std::cos(pop().x));
+                break;
+            case Op::Abs:
+                num(std::abs(pop().x));
+                break;
+            case Op::Tan: num(std::tan(pop().x)); break;
+            case Op::VecLength: num(glm::length(pop())); break;
+            case Op::VecNormalize: {
+                auto v = pop();
+                auto length = glm::length(v);
+                stack.push_back(length > 1.e-8f ? v / length : Vec3(0));
+                break;
+            }
+            case Op::Floor: num(std::floor(pop().x)); break;
+            case Op::Ceil: num(std::ceil(pop().x)); break;
+            case Op::Lerp: {
+                float t = pop().x, b = pop().x, a = pop().x;
+                num(a + (b - a) * t);
+                break;
+            }
+            case Op::Sqrt: {
+                auto n = pop().x;
+                if (n < 0)
+                    error("Negative square root");
+                num(std::sqrt(n));
+                break;
+            }
+            case Op::Clamp: {
+                float hi = pop().x, lo = pop().x, v = pop().x;
+                if (hi < lo)
+                    error("Reversed clamp bounds");
+                num(std::clamp(v, lo, hi));
+                break;
+            }
+            case Op::Key:
+                num(held(op.text));
+                break;
+            case Op::Pressed:
+                num(held(op.text) && !previous.contains(op.text));
+                break;
+            case Op::Released:
+                num(!held(op.text) && previous.contains(op.text));
+                break;
+            case Op::Axis:
+                if (op.text == "Mouse X") num(mouse.x);
+                else if (op.text == "Mouse Y") num(mouse.y);
+                else if (op.text == "WASDHorizontal") num(held("D") - held("A"));
+                else if (op.text == "WASDVertical") num(held("W") - held("S"));
+                else if (op.text == "Horizontal")
+                    num((held("D") || held("RIGHT")) - (held("A") || held("LEFT")));
+                else
+                    num((held("W") || held("UP")) - (held("S") || held("DOWN")));
+                break;
+            case Op::Text:
+                message(op.text);
+                break;
+            case Op::Print:
+            case Op::PrintVec: {
+                Vec3 v = pop();
+                std::ostringstream s;
+                s << v.x;
+                if (op.op == Op::PrintVec)
+                    s << ", " << v.y << ", " << v.z;
+                message(s.str());
+                break;
+            }
+            default: {
+                Vec3 b = pop(), a = pop();
+                switch (op.op) {
+                case Op::Add:
+                    stack.push_back(a + b);
+                    break;
+                case Op::Subtract:
+                    stack.push_back(a - b);
+                    break;
+                case Op::Multiply:
+                    stack.push_back(a * b);
+                    break;
+                case Op::Divide:
+                    if (b.x == 0)
+                        error("Division by zero");
+                    stack.push_back(a / b.x);
+                    break;
+                case Op::Less:
+                    num(a.x < b.x);
+                    break;
+                case Op::Greater:
+                    num(a.x > b.x);
+                    break;
+                case Op::LessEq:
+                    num(a.x <= b.x);
+                    break;
+                case Op::GreaterEq:
+                    num(a.x >= b.x);
+                    break;
+                case Op::Equal:
+                    num(a.x == b.x);
+                    break;
+                case Op::Different:
+                    num(a.x != b.x);
+                    break;
+                case Op::And:
+                    num(a.x && b.x);
+                    break;
+                case Op::Or:
+                    num(a.x || b.x);
+                    break;
+                case Op::VecDot:
+                    num(glm::dot(a, b));
+                    break;
+                case Op::VecCross:
+                    stack.push_back(glm::cross(a, b));
+                    break;
+                case Op::Pow:
+                    num(std::pow(a.x, b.x));
+                    break;
+                case Op::Atan2:
+                    num(std::atan2(a.x, b.x));
+                    break;
+                case Op::Min:
+                    num(std::min(a.x, b.x));
+                    break;
+                case Op::Max:
+                    num(std::max(a.x, b.x));
+                    break;
+                default:
+                    error("Unsupported opcode");
+                }
+            }
+            }
+        }
+    }
+};
+} // namespace
+struct World::State {
+    std::vector<Instance> instances;
+    int errors = 0;
+    float elapsed = 0, accumulator = 0;
+    Keys keys, previous;
+    glm::vec2 mouse{0};
+    void call(Scene &s, Instance &ins, const std::string &name, float dt = 0) {
+        if (ins.failed || !ins.code->events.contains(name))
+            return;
+        try {
+            Context{s, ins, keys, previous, dt, elapsed, mouse}.execute(ins.code->events.at(name));
+        } catch (const std::exception &e) {
+            ++errors;
+            ins.failed = true;
+            log("Script error in " + ins.file + " / " + name + " / " + e.what());
+        }
+    }
+    void sync(Scene &s, Instance &ins) {
+        bool enabled = s.contains(ins.id) && s.enabled(ins.id) && s.scripts.contains(ins.id) &&
+                       ins.index < s.scripts.at(ins.id).size() &&
+                       s.scripts.at(ins.id)[ins.index].file == ins.file &&
+                       s.scripts.at(ins.id)[ins.index].enabled;
+        if (ins.active == enabled)
+            return;
+        ins.active = enabled;
+        if (enabled && !ins.started)
+            call(s, ins, "awake");
+        call(s, ins, enabled ? "onEnable" : "onDisable");
+        if (enabled && !ins.started) {
+            call(s, ins, "start");
+            ins.started = true;
+        }
+    }
+};
+World::World() : state(std::make_unique<State>()) {}
+World::~World() = default;
+void World::start(Scene &s, const fs::path &dir) {
+    state = std::make_unique<State>();
+    std::map<std::string, Code> cache;
+    for (const auto &o : s.objects) {
+        if (!s.scripts.contains(o.id))
+            continue;
+        auto &components = s.scripts.at(o.id);
+        for (size_t index = 0; index < components.size(); ++index) {
+            auto &sc = components[index];
+            try {
+                if (!cache.contains(sc.file))
+                    cache[sc.file] = compile(source(dir, sc.file));
+                auto code = cache.at(sc.file);
+                Instance inst{o.id, index, sc.file, code, code->initial};
+                for (auto &[key, slot] : code->overrides)
+                    if (sc.values.contains(key))
+                        inst.slots.at(slot) = Vec3(sc.values.at(key));
+                state->instances.push_back(std::move(inst));
+            } catch (const std::exception &e) {
+                ++state->errors;
+                log("Script error in " + sc.file + " / " + e.what());
+            }
+        }
+    }
+    for (auto &ins : state->instances)
+        state->sync(s, ins);
+}
+void World::advance(Scene &s, float dt, const Keys &down, glm::vec2 mouseDelta) {
+    if (!(dt > 0 && std::isfinite(dt)))
+        return;
+    state->previous = std::move(state->keys);
+    state->keys = down;
+    state->mouse = mouseDelta;
+    state->elapsed += dt;
+    state->accumulator += std::min(dt, .1f);
+    for (auto &ins : state->instances) {
+        ins.messages = 0;
+        state->sync(s, ins);
+    }
+    auto run = [&](const std::string &name, float step) {
+        for (auto &ins : state->instances)
+            if (ins.active)
+                state->call(s, ins, name, step);
+    };
+    constexpr float fixed = 1.f / 60;
+    state->mouse = glm::vec2(0);
+    while (state->accumulator >= fixed) {
+        run("fixedUpdate", fixed);
+        state->accumulator -= fixed;
+    }
+    s.tick(dt);
+    state->mouse = mouseDelta;
+    run("update", dt);
+    run("lateUpdate", dt);
+    state->mouse = glm::vec2(0);
+}
+void World::stop(Scene &s) {
+    for (auto &ins : state->instances)
+        if (ins.started) {
+            if (ins.active)
+                state->call(s, ins, "onDisable");
+            state->call(s, ins, "onDestroy");
+        }
+    state->instances.clear();
+}
+int World::errors() const {
+    return state->errors;
+}
+} // namespace Dov::Script

@@ -1,0 +1,9 @@
+import dov.engine
+import dov.input
+
+class MouseLook extends Behaviour:
+    public float sensitivity = 0.15
+
+    override void update(float deltaTime):
+        transform.rotation.y -= Input.getAxis("Mouse X") * sensitivity
+        transform.rotation.x = Math.clamp(transform.rotation.x - Input.getAxis("Mouse Y") * sensitivity, -89, 89)

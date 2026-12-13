@@ -1,0 +1,338 @@
+#include "Editor.hpp"
+namespace Dov {
+void Editor::inspect() {
+    if (auto old = inspector->takeWidget()) {
+        for (auto c : old->findChildren<QWidget *>())
+            QObject::disconnect(c, nullptr, this, nullptr);
+        old->hide();
+        old->deleteLater();
+    }
+    auto content = new QWidget;
+    auto layout = new QVBoxLayout(content);
+    layout->setSpacing(9);
+    layout->setContentsMargins(12, 13, 12, 12);
+    auto id = selection;
+    if (!scene.contains(id)) {
+        layout->addWidget(label("Select an object to edit it.", "muted"));
+        layout->addStretch();
+        inspector->setWidget(content);
+        return;
+    }
+    auto &o = scene.at(id);
+    auto row = [&]() {
+        auto line = new QHBoxLayout;
+        line->setSpacing(5);
+        layout->addLayout(line);
+        return line;
+    };
+    auto title = row();
+    auto active = new QCheckBox;
+    active->setChecked(o.active);
+    title->addWidget(active);
+    auto name = new QLineEdit(q(o.name));
+    title->addWidget(name, 1);
+    connect(active, &QCheckBox::toggled, this, [this, id](bool state) {
+        scene.at(id).active = state;
+        commit();
+    });
+    connect(name, &QLineEdit::editingFinished, this, [this, id, name] {
+        if (scene.contains(id) && !name->text().isEmpty()) {
+            scene.at(id).name = name->text().toStdString();
+            commit(false);
+            populate();
+        }
+    });
+    auto meta = row();
+    meta->addWidget(label("Tag", "muted"));
+    auto tag = new QLineEdit(q(o.tag));
+    meta->addWidget(tag, 1);
+    connect(tag, &QLineEdit::editingFinished, this, [this, id, tag] {
+        if (scene.contains(id)) {
+            scene.at(id).tag = tag->text().toStdString();
+            commit(false);
+        }
+    });
+    meta->addWidget(label("Layer", "muted"));
+    auto layer = new QSpinBox;
+    layer->setRange(0, 31);
+    layer->setValue(o.layer);
+    meta->addWidget(layer);
+    connect(layer, &QSpinBox::valueChanged, this, [this, id](int i) {
+        scene.at(id).layer = i;
+        commit(false);
+    });
+    auto section = [&](QString text, std::function<void()> remove = {}) {
+        auto h = row();
+        h->addWidget(label(text, "section"), 1);
+        if (remove) {
+            auto b = button("−", [this, remove] {
+                remove();
+                commit();
+            });
+            b->setToolTip("Remove component");
+            b->setFixedSize(31, 28);
+            h->addWidget(b);
+        }
+    };
+    auto number = [&](QHBoxLayout *h, float &v, double lo, double hi, double step) {
+        auto box = new QDoubleSpinBox;
+        box->setRange(lo, hi);
+        box->setDecimals(3);
+        box->setValue(v);
+        box->setSingleStep(step);
+        box->setKeyboardTracking(false);
+        box->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        box->setMinimumWidth(38);
+        box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        h->addWidget(box, 1);
+        connect(box, &QDoubleSpinBox::valueChanged, this, [this, &v](double x) {
+            v = float(x);
+            commit(false);
+        });
+    };
+    auto vector = [&](QString caption, Vec3 &v, double low = -100000, double step = .1) {
+        layout->addWidget(label(caption, "muted"));
+        auto h = row();
+        const QString colors[] = {"#f5837b", "#81dba0", "#83b6ff"};
+        for (int i = 0; i < 3; i++) {
+            auto axis = label(QString("XYZ").mid(i, 1));
+            axis->setStyleSheet("color:" + colors[i]);
+            h->addWidget(axis);
+            number(h, v[i], low, 100000, step);
+        }
+    };
+    auto color = [&](QString caption, Vec3 &v) {
+        auto line = row();
+        line->addWidget(label(caption, "muted"));
+        auto rgb =
+            QColor::fromRgbF(glm::clamp(v.x, 0.f, 1.f), glm::clamp(v.y, 0.f, 1.f), glm::clamp(v.z, 0.f, 1.f));
+        auto b = button(rgb.name().toUpper(), [this, rgb, &v, id] {
+            bool oldPause = paused;
+            paused = true;
+            auto next = QColorDialog::getColor(rgb, this, "Color");
+            paused = oldPause;
+            if (next.isValid() && selection == id) {
+                v = {next.redF(), next.greenF(), next.blueF()};
+                commit();
+            }
+        });
+        b->setStyleSheet("background:" + rgb.name() +
+                         ";color:" + (rgb.lightnessF() > .49 ? "#121820" : "white"));
+        line->addWidget(b, 1);
+    };
+    section("TRANSFORM");
+    vector("Position", o.transform.position);
+    vector("Rotation   /   degrees", o.transform.rotation, -100000, 1);
+    vector("Scale", o.transform.scale, .001);
+    if (scene.meshes.contains(id)) {
+        auto &m = scene.meshes.at(id);
+        section("MESH RENDERER", [this, id] { scene.meshes.erase(id); });
+        auto shape = new QComboBox;
+        shape->addItems({"Cube", "Sphere", "Cylinder", "Capsule", "Plane", "Quad", "Triangle", "Sprite"});
+        if (m.shape.starts_with("model:"))
+            shape->addItem(q(m.shape));
+        shape->setCurrentText(q(m.shape));
+        layout->addWidget(shape);
+        connect(shape, &QComboBox::currentTextChanged, this, [this, id](QString s) {
+            scene.meshes.at(id).shape = s.toStdString();
+            commit(false);
+            populate();
+        });
+        color("Albedo", m.albedo);
+        if (m.shape != "Sprite" && m.shape != "Triangle") {
+            auto rough = row();
+            rough->addWidget(label("Roughness", "muted"));
+            number(rough, m.roughness, .08, 1, .05);
+            auto metal = row();
+            metal->addWidget(label("Metallic", "muted"));
+            number(metal, m.metallic, 0, 1, .05);
+        }
+        if (!m.texture.empty()) {
+            auto tex = row();
+            auto name = label(q(m.texture), "muted");
+            name->setWordWrap(true);
+            tex->addWidget(name, 1);
+            tex->addWidget(button("Clear", [this, id] {
+                scene.meshes.at(id).texture.clear();
+                commit();
+            }));
+        }
+    }
+    if (scene.lights.contains(id)) {
+        auto &light = scene.lights.at(id);
+        section("DIRECTIONAL LIGHT", [this, id] { scene.lights.erase(id); });
+        auto shadows = new QCheckBox("Shadows");
+        shadows->setChecked(light.shadows);
+        layout->addWidget(shadows);
+        connect(shadows, &QCheckBox::toggled, this, [this, id](bool b) {
+            scene.lights.at(id).shadows = b;
+            commit(false);
+        });
+        color("Color", light.color);
+        auto line = row();
+        line->addWidget(label("Intensity", "muted"));
+        number(line, light.intensity, 0, 10, .05);
+    }
+    if (scene.cameras.contains(id)) {
+        auto &c = scene.cameras.at(id);
+        section("CAMERA", [this, id] { scene.cameras.erase(id); });
+        auto ortho = new QCheckBox("Orthographic");
+        ortho->setChecked(c.orthographic);
+        layout->addWidget(ortho);
+        connect(ortho, &QCheckBox::toggled, this, [this, id](bool b) {
+            scene.cameras.at(id).orthographic = b;
+            commit();
+        });
+        auto line = row();
+        line->addWidget(label(c.orthographic ? "Size" : "Field of view", "muted"));
+        if (c.orthographic)
+            number(line, c.orthoSize, .05, 500, .1);
+        else
+            number(line, c.fov, 1, 178, 1);
+        auto clip = row();
+        clip->addWidget(label("Near", "muted"));
+        number(clip, c.nearPlane, .001, 1, .01);
+        clip->addWidget(label("Far", "muted"));
+        number(clip, c.farPlane, 1.1, 100000, 1);
+        color("Background", c.background);
+        auto sky = new QCheckBox("Procedural sky");
+        sky->setChecked(c.skybox);
+        layout->addWidget(sky);
+        connect(sky, &QCheckBox::toggled, this, [this, id](bool b) {
+            scene.cameras.at(id).skybox = b;
+            commit(false);
+        });
+        auto time = row();
+        time->addWidget(label("Hour   /   0–24", "muted"));
+        number(time, c.hour, 0, 24, .25);
+        auto clouds = row();
+        clouds->addWidget(label("Cloud cover   /   0–1", "muted"));
+        number(clouds, c.clouds, 0, 1, .05);
+    }
+    if (scene.spins.contains(id)) {
+        section("SPIN", [this, id] { scene.spins.erase(id); });
+        vector("Angular speed   /   ° per second", scene.spins.at(id).degrees, -100000, 1);
+    }
+    if (scene.scripts.contains(id)) {
+        for (size_t index = 0; index < scene.scripts.at(id).size(); ++index) {
+            auto &script = scene.scripts.at(id)[index];
+            if (playing)
+                section("DOVSCRIPT");
+            else
+                section("DOVSCRIPT", [this, id, index] {
+                    auto &list = scene.scripts.at(id);
+                    list.erase(list.begin() + index);
+                    if (list.empty()) scene.scripts.erase(id);
+                });
+            auto line = row();
+            auto on = new QCheckBox(q(script.file));
+            on->setToolTip(q(script.file));
+            on->setChecked(script.enabled);
+            line->addWidget(on, 1);
+            connect(on, &QCheckBox::toggled, this, [this, id, index](bool b) {
+                scene.scripts.at(id)[index].enabled = b;
+                commit(false);
+            });
+            auto edit =
+                button("Edit", [this, id, index] { guard(this, [&] { openScript(id, scene.scripts.at(id)[index].file); }); });
+            edit->setEnabled(!playing);
+            line->addWidget(edit);
+            try {
+                auto code = Script::compile(Script::source(project.root() / "Assets/Scripts", script.file));
+                for (auto &[key, def] : Script::fields(code)) {
+                    auto h = row();
+                    auto caption = label(q(key), "muted");
+                    caption->setToolTip("Default   " + QString::number(def));
+                    h->addWidget(caption, 1);
+                    auto box = new QDoubleSpinBox;
+                    box->setRange(-1000000, 1000000);
+                    box->setDecimals(4);
+                    box->setSingleStep(.25);
+                    box->setButtonSymbols(QAbstractSpinBox::NoButtons);
+                    box->setKeyboardTracking(false);
+                    box->setEnabled(!playing);
+                    box->setValue(script.values.contains(key) ? script.values.at(key) : def);
+                    h->addWidget(box, 1);
+                    connect(box, &QDoubleSpinBox::valueChanged, this, [this, id, index, field = key](double v) {
+                        scene.scripts.at(id)[index].values[field] = float(v);
+                        commit(false);
+                    });
+                }
+            } catch (std::exception &e) {
+                auto error = label(QString::fromUtf8(e.what()));
+                error->setWordWrap(true);
+                error->setStyleSheet("color:#ffac98");
+                layout->addWidget(error);
+            }
+            if (!playing) {
+                auto h = row();
+                auto reset = button("Reset values", [this, id, index] {
+                    scene.scripts.at(id)[index].values.clear();
+                    commit();
+                });
+                reset->setEnabled(!script.values.empty());
+                h->addWidget(reset);
+            }
+        }
+    }
+    QStringList choices;
+    if (!playing)
+        choices << "DovScript";
+    if (!scene.meshes.contains(id))
+        choices << "Mesh Renderer";
+    if (!scene.spins.contains(id))
+        choices << "Spin";
+    if (!scene.cameras.contains(id))
+        choices << "Camera";
+    if (!scene.lights.contains(id))
+        choices << "Directional Light";
+    if (!choices.isEmpty()) {
+        layout->addSpacing(7);
+        layout->addWidget(button("+  Add component", [this, id, choices] {
+            QDialog d(this);
+            d.setWindowTitle("Add component");
+            auto l = new QVBoxLayout(&d);
+            auto text = new QLineEdit;
+            text->setPlaceholderText("Search components");
+            l->addWidget(text);
+            auto list = new QListWidget;
+            list->addItems(choices);
+            list->setCurrentRow(0);
+            l->addWidget(list);
+            connect(text, &QLineEdit::textChanged, &d, [list](QString s) {
+                list->setCurrentRow(-1);
+                for (int i = 0; i < list->count(); i++) {
+                    auto it = list->item(i);
+                    it->setHidden(!it->text().contains(s, Qt::CaseInsensitive));
+                    if (!it->isHidden() && list->currentRow() < 0)
+                        list->setCurrentItem(it);
+                }
+            });
+            connect(list, &QListWidget::itemDoubleClicked, &d, &QDialog::accept);
+            connect(text, &QLineEdit::returnPressed, &d, &QDialog::accept);
+            l->addWidget(button("Add", [&d] { d.accept(); }, "primary"));
+            if (d.exec() != QDialog::Accepted || !list->currentItem())
+                return;
+            auto k = list->currentItem()->text();
+            if (k == "DovScript") {
+                guard(this, [&] { openScript(id); });
+                return;
+            }
+            if (k == "Spin")
+                scene.spins[id] = {};
+            else if (k == "Camera")
+                scene.cameras[id] = {};
+            else if (k == "Directional Light")
+                scene.lights[id] = {};
+            else
+                scene.meshes[id] = {};
+            commit();
+        }));
+    }
+    layout->addStretch();
+    auto uuid = label("ID    " + q(id.substr(0, 8)), "muted");
+    uuid->setToolTip(q(id));
+    layout->addWidget(uuid);
+    inspector->setWidget(content);
+}
+} // namespace Dov

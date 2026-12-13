@@ -1,0 +1,28 @@
+import dov.engine
+import dov.input
+
+class Pilot extends Behaviour:
+    public float speed = 4
+    public float bank = 28
+
+    override void start():
+        Debug.log("Pilot ready! WASD to fly, Shift to boost, Space to change the sky.")
+
+    override void update(float deltaTime):
+        float x = Input.getAxis("Horizontal")
+        float y = Input.getAxis("Vertical")
+        transform.position += Vector3(x, y, 0) * speed * deltaTime
+        transform.position.x = Math.clamp(transform.position.x, -3.2, 3.2)
+        transform.position.y = Math.clamp(transform.position.y, 0.9, 5.0)
+        float ease = Math.min(1, deltaTime * 6)
+        transform.rotation.z += (-x * bank - transform.rotation.z) * ease
+        transform.rotation.x += (y * 14 - transform.rotation.x) * ease
+
+        if Input.getKeyDown("Space"):
+            if sky.hour < 16:
+                sky.hour = 17.4
+            else:
+                if sky.hour < 20:
+                    sky.hour = 22
+                else:
+                    sky.hour = 14

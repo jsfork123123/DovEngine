@@ -1,0 +1,55 @@
+#pragma once
+#include "Core.hpp"
+#include <map>
+#include <optional>
+#include <stdexcept>
+namespace Dov {
+struct Object {
+    Id id, parent;
+    std::string name, tag = "Untagged";
+    int layer = 0;
+    bool active = true;
+    Transform transform;
+};
+struct Mesh {
+    std::string shape = "Cube";
+    Vec3 albedo{0.16f, 0.76f, 0.88f};
+    std::string texture;
+    float roughness = .68f, metallic = 0;
+};
+struct Spin {
+    Vec3 degrees{0, 45, 0};
+};
+struct Light {
+    Vec3 color{1};
+    float intensity = 1;
+    bool shadows = false;
+};
+struct ScriptComponent {
+    std::string file;
+    std::map<std::string, float> values;
+    bool enabled = true;
+};
+struct Scene {
+    std::vector<Object> objects;
+    std::map<Id, Mesh> meshes;
+    std::map<Id, Camera> cameras;
+    std::map<Id, Spin> spins;
+    std::map<Id, Light> lights;
+    std::map<Id, std::vector<ScriptComponent>> scripts;
+    Id create(std::string name, std::string shape = "Empty");
+    Object &at(const Id &id);
+    const Object &at(const Id &id) const;
+    bool contains(const Id &id) const;
+    bool enabled(const Id &id) const;
+    void reparent(const Id &child, const Id &parent);
+    void erase(const Id &id);
+    Id duplicate(const Id &id, Id root = {});
+    Mat4 world(const Id &id) const;
+    std::optional<Id> camera() const;
+    void tick(float seconds);
+    std::string serialize() const;
+    static Scene parse(std::string_view data);
+    static Scene demo();
+};
+} // namespace Dov

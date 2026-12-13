@@ -1,0 +1,11 @@
+{
+  "name": "dovengine",
+  "version-string": "0.2.0",
+  "dependencies": [
+    "glm",
+    "nlohmann-json",
+    "sdl3",
+    "assimp",
+    { "name": "qtbase", "default-features": false, "features": ["widgets"] }
+  ]
+}

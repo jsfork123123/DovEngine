@@ -1,0 +1,7 @@
+{
+  "api": "Auto",
+  "name": "SkyPilot",
+  "profile": "Standard",
+  "scene": "Assets/Scenes/Main.dovscene",
+  "version": 1
+}

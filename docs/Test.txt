@@ -1,0 +1,360 @@
+DovEngine 0.2.0   /   Linux   /   SDL3 and Qt offscreen   /   Mesa software
+DovScript_VM intentionally triggers two errors to check missing files and the instruction budget.
+
+Test project /workspace/scratch/73ada4ef19a6/build
+      Start  1: core_and_scene
+ 1/15 Test  #1: core_and_scene ...................   Passed    0.01 sec
+      Start  2: DovScript_VM
+ 2/15 Test  #2: DovScript_VM .....................   Passed    0.01 sec
+      Start  3: import_and_material
+ 3/15 Test  #3: import_and_material ..............   Passed    0.06 sec
+      Start  4: OpenGL_pixels
+ 4/15 Test  #4: OpenGL_pixels ....................   Passed    1.49 sec
+      Start  5: Vulkan_pixels
+ 5/15 Test  #5: Vulkan_pixels ....................   Passed    2.03 sec
+      Start  6: SDL_Vulkan_window
+ 6/15 Test  #6: SDL_Vulkan_window ................   Passed    1.78 sec
+      Start  7: SDL_GL_window
+ 7/15 Test  #7: SDL_GL_window ....................   Passed    1.79 sec
+      Start  8: Runtime_scripted
+ 8/15 Test  #8: Runtime_scripted .................   Passed    1.10 sec
+      Start  9: Runtime_BeaconIsland
+ 9/15 Test  #9: Runtime_BeaconIsland .............   Passed    0.59 sec
+      Start 10: project_lifecycle
+10/15 Test #10: project_lifecycle ................   Passed    0.20 sec
+      Start 11: Editor_lifecycle
+11/15 Test #11: Editor_lifecycle .................   Passed    1.15 sec
+      Start 12: Editor_SkyPilot
+12/15 Test #12: Editor_SkyPilot ..................   Passed    3.55 sec
+      Start 13: Hub_preview
+13/15 Test #13: Hub_preview ......................   Passed    0.23 sec
+      Start 14: Editor_GL
+14/15 Test #14: Editor_GL ........................   Passed    1.19 sec
+      Start 15: Hub_create_reopen_remove
+15/15 Test #15: Hub_create_reopen_remove .........   Passed    0.15 sec
+
+100% tests passed out of 15
+
+Total Test time (real) =  15.38 sec
+
+Start testing: Dec 13 15:07 CET
+----------------------------------------------------------
+1/15 Testing: core_and_scene
+1/15 Test: core_and_scene
+Command: "[workspace]/build/bin/CoreTests"
+Directory: [workspace]/build
+"core_and_scene" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+core ok
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"core_and_scene" end time: Dec 13 15:07 CET
+"core_and_scene" time elapsed: 00:00:00
+----------------------------------------------------------
+
+2/15 Testing: DovScript_VM
+2/15 Test: DovScript_VM
+Command: "[workspace]/build/bin/ScriptTests"
+Directory: [workspace]/build
+"DovScript_VM" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+[Dov] Runner.dovscript  Started
+[Dov] Runner.dovscript  Started
+[Dov] Runner.dovscript  Done
+[Dov] Runner.dovscript  Done
+[Dov] Runner.dovscript  Started
+[Dov] Script error in Bad.dovscript / update / Line 3 - Instruction limit reached. Check the loop condition.
+[Dov] Script error in Missing.dovscript / Missing Assets/Scripts/Missing.dovscript
+[Dov] Runner.dovscript  Started
+Script VM OK
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"DovScript_VM" end time: Dec 13 15:07 CET
+"DovScript_VM" time elapsed: 00:00:00
+----------------------------------------------------------
+
+3/15 Testing: import_and_material
+3/15 Test: import_and_material
+Command: "[workspace]/build/bin/AssetTests" "[workspace]/DovEngine/tests/fixtures"
+Directory: [workspace]/build
+"import_and_material" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"import_and_material" end time: Dec 13 15:07 CET
+"import_and_material" time elapsed: 00:00:00
+----------------------------------------------------------
+
+4/15 Testing: OpenGL_pixels
+4/15 Test: OpenGL_pixels
+Command: "[workspace]/build/bin/RenderTests" "gl" "[workspace]/DovEngine/tests/fixtures"
+Directory: [workspace]/build
+"OpenGL_pixels" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+[Dov] OpenGL 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 / llvmpipe (LLVM 19.1.7, 256 bits)
+256 x 200: orange=1044, cyan=2818
+512 x 200: orange=1044, cyan=2818
+512 x 200: orange=1044, cyan=2818
+Lit red/green samples: 178/22 and 22/178
+Textured OBJ and picking OK
+Different green pixels: shadows 278, metal 28763, sky 31375
+<end of output>
+Test time =   1.49 sec
+----------------------------------------------------------
+Test Passed.
+"OpenGL_pixels" end time: Dec 13 15:07 CET
+"OpenGL_pixels" time elapsed: 00:00:01
+----------------------------------------------------------
+
+5/15 Testing: Vulkan_pixels
+5/15 Test: Vulkan_pixels
+Command: "[workspace]/build/bin/RenderTests" "vk" "[workspace]/DovEngine/tests/fixtures"
+Directory: [workspace]/build
+"Vulkan_pixels" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+[Dov] Vulkan / llvmpipe (LLVM 19.1.7, 256 bits)
+256 x 200: orange=1044, cyan=2818
+512 x 200: orange=1044, cyan=2818
+512 x 200: orange=1044, cyan=2818
+Lit red/green samples: 178/22 and 22/178
+Textured OBJ and picking OK
+Different green pixels: shadows 278, metal 28763, sky 31375
+<end of output>
+Test time =   2.03 sec
+----------------------------------------------------------
+Test Passed.
+"Vulkan_pixels" end time: Dec 13 15:07 CET
+"Vulkan_pixels" time elapsed: 00:00:02
+----------------------------------------------------------
+
+6/15 Testing: SDL_Vulkan_window
+6/15 Test: SDL_Vulkan_window
+Command: "[workspace]/build/bin/DovRuntime" "--vk" "--frames" "3"
+Directory: [workspace]/build
+"SDL_Vulkan_window" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+[Dov] Vulkan / llvmpipe (LLVM 19.1.7, 256 bits)
+<end of output>
+Test time =   1.78 sec
+----------------------------------------------------------
+Test Passed.
+"SDL_Vulkan_window" end time: Dec 13 15:07 CET
+"SDL_Vulkan_window" time elapsed: 00:00:01
+----------------------------------------------------------
+
+7/15 Testing: SDL_GL_window
+7/15 Test: SDL_GL_window
+Command: "[workspace]/build/bin/DovRuntime" "--gl" "--frames" "3"
+Directory: [workspace]/build
+"SDL_GL_window" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+[Dov] OpenGL 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 / llvmpipe (LLVM 19.1.7, 256 bits)
+<end of output>
+Test time =   1.79 sec
+----------------------------------------------------------
+Test Passed.
+"SDL_GL_window" end time: Dec 13 15:07 CET
+"SDL_GL_window" time elapsed: 00:00:01
+----------------------------------------------------------
+
+8/15 Testing: Runtime_scripted
+8/15 Test: Runtime_scripted
+Command: "[workspace]/build/bin/DovRuntime" "[workspace]/DovEngine/examples/SkyPilot/Assets/Scenes/Main.dovscene" "--frames" "4"
+Directory: [workspace]/build
+"Runtime_scripted" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+[Dov] Pilot.dovscript  Pilot ready! WASD to fly, Shift to boost, Space to change the sky.
+[Dov] Vulkan / llvmpipe (LLVM 19.1.7, 256 bits)
+<end of output>
+Test time =   1.10 sec
+----------------------------------------------------------
+Test Pass Reason:
+Required regular expression found. Regex=[Pilot ready]
+"Runtime_scripted" end time: Dec 13 15:07 CET
+"Runtime_scripted" time elapsed: 00:00:01
+----------------------------------------------------------
+
+9/15 Testing: Runtime_BeaconIsland
+9/15 Test: Runtime_BeaconIsland
+Command: "[workspace]/build/bin/DovRuntime" "[workspace]/DovEngine/examples/BeaconIsland/Assets/Scenes/Main.dovscene" "--frames" "4"
+Directory: [workspace]/build
+"Runtime_BeaconIsland" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+[Dov] Vulkan / llvmpipe (LLVM 19.1.7, 256 bits)
+<end of output>
+Test time =   0.59 sec
+----------------------------------------------------------
+Test Passed.
+"Runtime_BeaconIsland" end time: Dec 13 15:07 CET
+"Runtime_BeaconIsland" time elapsed: 00:00:00
+----------------------------------------------------------
+
+10/15 Testing: project_lifecycle
+10/15 Test: project_lifecycle
+Command: "[workspace]/build/bin/ProjectTests"
+Directory: [workspace]/build
+"project_lifecycle" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.20 sec
+----------------------------------------------------------
+Test Passed.
+"project_lifecycle" end time: Dec 13 15:07 CET
+"project_lifecycle" time elapsed: 00:00:00
+----------------------------------------------------------
+
+11/15 Testing: Editor_lifecycle
+11/15 Test: Editor_lifecycle
+Command: "[workspace]/build/bin/DovEditor" "[workspace]/DovEngine/examples/BeaconIsland/BeaconIsland.dovproject" "--verify" "[workspace]/build/Editor.png"
+Directory: [workspace]/build
+"Editor_lifecycle" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+[Dov] Vulkan / llvmpipe (LLVM 19.1.7, 256 bits)
+[Dov] Opened BeaconIsland
+[Dov] Vulkan / llvmpipe (LLVM 19.1.7, 256 bits)
+This plugin does not support propagateSizeHints()
+[Dov] Imported peak.obj
+[Dov] Imported stripes.ppm
+[Dov] Saved Assets/Scenes/Main.dovscene
+[Dov] Play started
+This plugin does not support propagateSizeHints()
+[Dov] Stopped. Scene restored.
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+[Dov] Editor integration OK
+<end of output>
+Test time =   1.15 sec
+----------------------------------------------------------
+Test Passed.
+"Editor_lifecycle" end time: Dec 13 15:07 CET
+"Editor_lifecycle" time elapsed: 00:00:01
+----------------------------------------------------------
+
+12/15 Testing: Editor_SkyPilot
+12/15 Test: Editor_SkyPilot
+Command: "[workspace]/build/bin/DovEditor" "[workspace]/DovEngine/examples/SkyPilot/SkyPilot.dovproject" "--verify" "[workspace]/build/SkyEditor.png"
+Directory: [workspace]/build
+"Editor_SkyPilot" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+[Dov] Vulkan / llvmpipe (LLVM 19.1.7, 256 bits)
+[Dov] Opened SkyPilot
+[Dov] Vulkan / llvmpipe (LLVM 19.1.7, 256 bits)
+This plugin does not support propagateSizeHints()
+[Dov] Imported peak.obj
+[Dov] Imported stripes.ppm
+This plugin does not support propagateSizeHints()
+[Dov] Saved Verify.dovscript
+[Dov] Attached Verify.dovscript to peak
+[Dov] Saved Assets/Scenes/Main.dovscene
+This plugin does not support propagateSizeHints()
+[Dov] Play started
+[Dov] Pilot.dovscript  Pilot ready! WASD to fly, Shift to boost, Space to change the sky.
+[Dov] Stopped. Scene restored.
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+[Dov] Play started
+[Dov] Pilot.dovscript  Pilot ready! WASD to fly, Shift to boost, Space to change the sky.
+[Dov] Stopped. Scene restored.
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+[Dov] Play started
+[Dov] Pilot.dovscript  Pilot ready! WASD to fly, Shift to boost, Space to change the sky.
+[Dov] Stopped. Scene restored.
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+[Dov] Editor integration OK
+<end of output>
+Test time =   3.55 sec
+----------------------------------------------------------
+Test Passed.
+"Editor_SkyPilot" end time: Dec 13 15:07 CET
+"Editor_SkyPilot" time elapsed: 00:00:03
+----------------------------------------------------------
+
+13/15 Testing: Hub_preview
+13/15 Test: Hub_preview
+Command: "[workspace]/build/bin/DovEditor" "--hub-preview" "[workspace]/build/Hub.png"
+Directory: [workspace]/build
+"Hub_preview" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+This plugin does not support propagateSizeHints()
+<end of output>
+Test time =   0.23 sec
+----------------------------------------------------------
+Test Passed.
+"Hub_preview" end time: Dec 13 15:07 CET
+"Hub_preview" time elapsed: 00:00:00
+----------------------------------------------------------
+
+14/15 Testing: Editor_GL
+14/15 Test: Editor_GL
+Command: "[workspace]/build/bin/DovEditor" "[workspace]/DovEngine/examples/CoreDemo/CoreDemo.dovproject" "--gl" "--verify" "[workspace]/build/EditorGL.png"
+Directory: [workspace]/build
+"Editor_GL" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+[Dov] OpenGL 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 / llvmpipe (LLVM 19.1.7, 256 bits)
+[Dov] Opened CoreDemo
+[Dov] OpenGL 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 / llvmpipe (LLVM 19.1.7, 256 bits)
+This plugin does not support propagateSizeHints()
+[Dov] Imported peak.obj
+[Dov] Imported stripes.ppm
+[Dov] Saved Assets/Scenes/Main.dovscene
+[Dov] Play started
+This plugin does not support propagateSizeHints()
+[Dov] Stopped. Scene restored.
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+[Dov] Editor integration OK
+<end of output>
+Test time =   1.19 sec
+----------------------------------------------------------
+Test Passed.
+"Editor_GL" end time: Dec 13 15:07 CET
+"Editor_GL" time elapsed: 00:00:01
+----------------------------------------------------------
+
+15/15 Testing: Hub_create_reopen_remove
+15/15 Test: Hub_create_reopen_remove
+Command: "[workspace]/build/bin/HubTests"
+Directory: [workspace]/build
+"Hub_create_reopen_remove" start time: Dec 13 15:07 CET
+Output:
+----------------------------------------------------------
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+DovHub UI: create, reopen, remove without deleting OK
+<end of output>
+Test time =   0.15 sec
+----------------------------------------------------------
+Test Passed.
+"Hub_create_reopen_remove" end time: Dec 13 15:07 CET
+"Hub_create_reopen_remove" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 13 15:07 CET

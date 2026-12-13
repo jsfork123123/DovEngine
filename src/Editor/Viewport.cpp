@@ -1,0 +1,339 @@
+#include "Viewport.hpp"
+#include <QMouseEvent>
+#include <QKeyEvent>
+#include <QWheelEvent>
+#include <QPainterPath>
+#include <algorithm>
+namespace Dov {
+Viewport::Viewport(DovRHI &r, Scene &s) : rhi(r), scene(s) {
+    setFocusPolicy(Qt::StrongFocus);
+    setMouseTracking(true);
+    setMinimumSize(250, 220);
+    clock.start();
+    camera.background = {.108f, .143f, .196f};
+    if (auto c = s.camera(); c && !s.scripts.empty() && s.at(*c).parent.empty()) {
+        eye = s.at(*c).transform;
+        camera = s.cameras.at(*c);
+        pivot = eye.position + eye.forward() * 7.f;
+        grid = false;
+    }
+    if (auto c = s.camera(); c && s.cameras[*c].orthographic && s.meshes.empty()) {
+        camera.orthographic = true;
+        eye = {{0, 0, 10}};
+        pivot = {};
+    }
+}
+QPointF Viewport::project(Vec3 p) const {
+    auto h = vp * glm::vec4(p, 1);
+    return {(h.x / h.w + 1) * width() * .5, (1 - h.y / h.w) * height() * .5};
+}
+void Viewport::gizmo(QPainter &p) {
+    auto world = scene.world(selected);
+    auto pos = Vec3(world[3]);
+    auto clip = vp * glm::vec4(pos, 1);
+    if (clip.w <= 0 || std::abs(clip.z) > clip.w)
+        return;
+    center = project(pos);
+    handles = true;
+    if (scene.meshes.contains(selected)) {
+        p.setPen(QPen(QColor(255, 201, 105, 185), 1.2));
+        auto corner = [&](int i) {
+            return project(
+                Vec3(world * glm::vec4(i & 1 ? .5f : -.5f, i & 2 ? .5f : -.5f, i & 4 ? .5f : -.5f, 1)));
+        };
+        for (int i = 0; i < 8; i++)
+            for (int j : {1, 2, 4})
+                if (!(i & j))
+                    p.drawLine(corner(i), corner(i | j));
+    }
+    const QColor colors[]{"#ff766b", "#78de96", "#63acff"};
+    for (int k = 0; k < 3; k++) {
+        Vec3 axis{};
+        axis[k] = 1;
+        if (local || tool == 2)
+            axis = glm::normalize(Vec3(world[k]));
+        QPointF delta = project(pos + axis * .05f) - center;
+        auto len = std::hypot(delta.x(), delta.y());
+        if (len < .001) {
+            ends[k] = center;
+            continue;
+        }
+        QPointF unit = delta / len, right(-unit.y(), unit.x());
+        auto tip = ends[k] = center + unit * 67;
+        p.setPen(QPen(colors[k], 2.5));
+        p.drawLine(center, tip);
+        p.setBrush(colors[k]);
+        if (tool == 0)
+            p.drawPolygon(QPolygonF{tip + unit * 4, tip - unit * 7 + right * 4, tip - unit * 7 - right * 4});
+        else if (tool == 1) {
+            p.setBrush(Qt::NoBrush);
+            p.drawEllipse(tip, 6, 6);
+        } else
+            p.drawRect(QRectF(tip - QPointF(4, 4), QSizeF(8, 8)));
+        p.drawText(QRectF(tip + unit * 18 - QPointF(10, 10), QSizeF(20, 20)), Qt::AlignCenter,
+                   QString("XYZ").mid(k, 1));
+    }
+    p.setPen(Qt::NoPen);
+    p.setBrush(Qt::white);
+    p.drawEllipse(center, 4, 4);
+}
+void Viewport::paintEvent(QPaintEvent *) {
+    QPainter p(this);
+    p.fillRect(rect(), QColor("#171d26"));
+    p.setRenderHint(QPainter::Antialiasing);
+    handles = false;
+    try {
+        Camera cam = camera;
+        Mat4 transform = eye.matrix();
+        if (game) {
+            auto c = scene.camera();
+            if (!c) {
+                p.setPen(Qt::white);
+                p.drawText(rect(), Qt::AlignCenter, "No active camera");
+                return;
+            }
+            cam = scene.cameras.at(*c);
+            transform = scene.world(*c);
+        } else if (auto c = scene.camera()) {
+            auto &active = scene.cameras.at(*c);
+            cam.skybox = active.skybox;
+            cam.hour = active.hour;
+            cam.clouds = active.clouds;
+            cam.background = active.background;
+        }
+        auto f = compose(scene, cam, transform, float(width()) / height(), !game && grid);
+        vp = f.vp;
+        auto &im = rhi.render(f, width(), height());
+        p.drawImage(0, 0, QImage(im.pixels.data(), im.width, im.height, QImage::Format_RGBA8888));
+        if (!game && wire) {
+            p.setPen(QPen(QColor(222, 239, 250, 100), .8));
+            for (size_t i = grid ? 98 * 6 : 0; i + 2 < f.vertices.size(); i += 3) {
+                if (f.vertices[i].surface.x < -1.5f)
+                    continue;
+                QPolygonF poly;
+                for (int j = 0; j < 3; j++) {
+                    auto v = f.vertices[i + j].position;
+                    if ((vp * glm::vec4(v, 1)).w > 0)
+                        poly << project(v);
+                }
+                if (poly.size() == 3)
+                    p.drawPolygon(poly);
+            }
+        }
+        if (!game && scene.contains(selected))
+            gizmo(p);
+        if (!game) {
+            p.setBrush(QColor(13, 22, 36, 178));
+            p.setPen(Qt::NoPen);
+            p.drawRoundedRect(QRect(8, height() - 36, 427, 30), 6, 6);
+            p.setPen(QColor("#eaf3ff"));
+            p.drawText(16, height() - 15,
+                       "RMB + WASD   Fly      Alt + LMB   Orbit      MMB   Pan      F   Focus");
+        }
+        frames++;
+        if (clock.elapsed() >= 500) {
+            fps = int(1000.f * frames / clock.restart());
+            frames = 0;
+        }
+        if (stats)
+            stats(QString("%1 × %2     %3 visible     %4 culled     %5 tris")
+                      .arg(width())
+                      .arg(height())
+                      .arg(f.visible)
+                      .arg(f.culled)
+                      .arg(f.vertices.size() / 3) +
+                  (game ? QString("     %1 fps").arg(fps) : ""));
+    } catch (std::exception &e) {
+        p.setPen(QColor("#ffb198"));
+        p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, QString::fromUtf8(e.what()));
+    }
+}
+void Viewport::mousePressEvent(QMouseEvent *e) {
+    setFocus();
+    last = origin = e->position();
+    mouseReady = true;
+    mouseButtons = e->buttons();
+    if (game || e->button() != Qt::LeftButton || e->modifiers().testFlag(Qt::AltModifier))
+        return;
+    if (handles && scene.contains(selected)) {
+        for (int k = 0; k < 3; k++) {
+            QPointF d = ends[k] - center;
+            if (QPointF::dotProduct(d, d) < 20)
+                continue;
+            double f =
+                std::clamp(QPointF::dotProduct(d, last - center) / QPointF::dotProduct(d, d), .16, 1.0);
+            if (QLineF(last, center + d * f).length() < 11) {
+                dragging = k;
+                before = scene.at(selected).transform;
+                return;
+            }
+        }
+    }
+    try {
+        auto hit = pick(scene, vp, {float(2 * last.x() / width() - 1), float(1 - 2 * last.y() / height())});
+        if (select)
+            select(hit.value_or(""));
+    } catch (const std::exception &e) {
+        log(e.what());
+    }
+}
+void Viewport::mouseMoveEvent(QMouseEvent *e) {
+    if (game) {
+        if (hasFocus() && mouseReady) {
+            auto delta = e->position() - last;
+            mouseDelta += glm::vec2(float(delta.x()), float(delta.y()));
+        }
+        last = e->position();
+        mouseReady = hasFocus();
+        mouseButtons = e->buttons();
+        return;
+    }
+    auto delta = e->position() - last;
+    last = e->position();
+    auto b = e->buttons();
+    if (dragging >= 0 && scene.contains(selected)) {
+        auto &o = scene.at(selected);
+        auto &t = o.transform;
+        int k = dragging;
+        auto axis = ends[k] - center;
+        float px = float(QPointF::dotProduct(last - origin, axis) / 67);
+        auto quantize = [&](float v, float step) {
+            return snap || e->modifiers().testFlag(Qt::ControlModifier) ? std::round(v / step) * step : v;
+        };
+        t = before;
+        Mat4 parent = o.parent.empty() ? Mat4(1) : scene.world(o.parent);
+        if (tool == 0) {
+            Vec3 dir{};
+            dir[k] = 1;
+            if (local)
+                dir = glm::normalize(glm::mat3(parent * before.orientation()) * dir);
+            t.position += glm::inverse(glm::mat3(parent)) * dir * quantize(px * .018f, .25f);
+        } else if (tool == 1) {
+            float angle = glm::radians(quantize(px, 15));
+            Vec3 dir{};
+            dir[k] = 1;
+            if (local)
+                dir = glm::mat3(before.orientation()) * dir;
+            else
+                dir = glm::normalize(glm::inverse(glm::mat3(parent)) * dir);
+            t.rotation = glm::degrees(
+                glm::eulerAngles(glm::angleAxis(angle, dir) * glm::quat(glm::radians(before.rotation))));
+        } else
+            t.scale[k] = std::max(.01f, t.scale[k] + quantize(px * .012f, .1f));
+    } else if (b.testFlag(Qt::RightButton) ||
+               (b.testFlag(Qt::LeftButton) && e->modifiers().testFlag(Qt::AltModifier))) {
+        float distance = glm::length(pivot - eye.position);
+        eye.rotation.y -= float(delta.x() * .26);
+        eye.rotation.x = glm::clamp(eye.rotation.x - float(delta.y() * .26), -89.f, 89.f);
+        if (b.testFlag(Qt::LeftButton))
+            eye.position = pivot - eye.forward() * distance;
+        else
+            pivot = eye.position + eye.forward() * distance;
+    } else if (b.testFlag(Qt::MiddleButton)) {
+        auto shift = glm::mat3(eye.orientation()) * Vec3(-delta.x(), delta.y(), 0) * .013f;
+        eye.position += shift;
+        pivot += shift;
+    }
+    update();
+}
+void Viewport::mouseReleaseEvent(QMouseEvent *e) {
+    mouseButtons = e->buttons();
+    if (dragging >= 0) {
+        dragging = -1;
+        if (changed)
+            changed();
+    }
+}
+void Viewport::wheelEvent(QWheelEvent *e) {
+    if (game)
+        return;
+    float ticks = e->angleDelta().y() / 120.f;
+    if (camera.orthographic)
+        camera.orthoSize = glm::clamp(camera.orthoSize * std::pow(.85f, ticks), .1f, 400.f);
+    else
+        eye.position += eye.forward() * ticks * .72f;
+    update();
+}
+void Viewport::focusSelection() {
+    if (!scene.contains(selected))
+        return;
+    auto m = scene.world(selected);
+    pivot = Vec3(m[3]);
+    float size = std::max({1.f, glm::length(Vec3(m[0])), glm::length(Vec3(m[1])), glm::length(Vec3(m[2]))});
+    eye.position = pivot - eye.forward() * size * 3.3f;
+    camera.orthoSize = size * 1.5f;
+    update();
+}
+void Viewport::keyPressEvent(QKeyEvent *e) {
+    if (!game && e->key() == Qt::Key_F)
+        focusSelection();
+    else if (!e->isAutoRepeat())
+        keys.insert(e->key());
+}
+void Viewport::keyReleaseEvent(QKeyEvent *e) {
+    if (!e->isAutoRepeat())
+        keys.remove(e->key());
+}
+void Viewport::resetInput() {
+    keys.clear();
+    mouseDelta = glm::vec2(0);
+    mouseReady = false;
+    mouseButtons = {};
+}
+void Viewport::focusOutEvent(QFocusEvent *) { resetInput(); }
+void Viewport::leaveEvent(QEvent *e) {
+    mouseReady = false;
+    QWidget::leaveEvent(e);
+}
+bool Viewport::focusNextPrevChild(bool next) {
+    return game && hasFocus() ? false : QWidget::focusNextPrevChild(next);
+}
+glm::vec2 Viewport::takeMouseDelta() {
+    auto delta = mouseDelta;
+    mouseDelta = glm::vec2(0);
+    return game && hasFocus() ? delta : glm::vec2(0);
+}
+Script::Keys Viewport::input() const {
+    Script::Keys result;
+    if (!game)
+        return result;
+    for (int i = 0; i < 26; i++)
+        if (keys.contains(Qt::Key_A + i))
+            result.insert(std::string(1, char('A' + i)));
+    for (int i = 0; i < 10; ++i)
+        if (keys.contains(Qt::Key_0 + i)) result.insert(std::string(1, char('0' + i)));
+    if (keys.contains(Qt::Key_Control)) result.insert("CTRL");
+    if (keys.contains(Qt::Key_Alt)) result.insert("ALT");
+    if (keys.contains(Qt::Key_Tab)) result.insert("TAB");
+    if (keys.contains(Qt::Key_Backspace)) result.insert("BACKSPACE");
+    if (mouseButtons.testFlag(Qt::LeftButton)) result.insert("MOUSELEFT");
+    if (mouseButtons.testFlag(Qt::RightButton)) result.insert("MOUSERIGHT");
+    if (mouseButtons.testFlag(Qt::MiddleButton)) result.insert("MOUSEMIDDLE");
+    if (keys.contains(Qt::Key_Space))
+        result.insert("SPACE");
+    if (keys.contains(Qt::Key_Return) || keys.contains(Qt::Key_Enter))
+        result.insert("ENTER");
+    if (keys.contains(Qt::Key_Shift))
+        result.insert("SHIFT");
+    if (keys.contains(Qt::Key_Left))
+        result.insert("LEFT");
+    if (keys.contains(Qt::Key_Right))
+        result.insert("RIGHT");
+    if (keys.contains(Qt::Key_Up))
+        result.insert("UP");
+    if (keys.contains(Qt::Key_Down))
+        result.insert("DOWN");
+    return result;
+}
+void Viewport::moveKeys(float dt) {
+    if (keys.empty() || game)
+        return;
+    auto on = [&](int k) { return keys.contains(k) ? 1.f : 0.f; };
+    Vec3 localMove{on(Qt::Key_D) - on(Qt::Key_A), on(Qt::Key_E) - on(Qt::Key_Q),
+                   on(Qt::Key_S) - on(Qt::Key_W)};
+    Vec3 shift = glm::mat3(eye.orientation()) * localMove * dt * (on(Qt::Key_Shift) ? 14.f : 5.f);
+    eye.position += shift;
+    pivot += shift;
+    update();
+}
+} // namespace Dov

@@ -1,0 +1,215 @@
+#include <DovEngine/RHI.hpp>
+#include <DovEngine/Assets.hpp>
+#include <glm/gtc/constants.hpp>
+#include <algorithm>
+#include <array>
+#include <bit>
+#include "Shadows.hpp"
+namespace Dov {
+using Tri = std::array<Vec3, 3>;
+static std::vector<Tri> geometry(const std::string &kind) {
+    std::vector<Tri> out;
+    auto quad = [&](Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
+        out.push_back({a, b, c});
+        out.push_back({a, c, d});
+    };
+    if (kind == "Triangle")
+        out.push_back({Vec3(-.5, -.5, 0), Vec3(.5, -.5, 0), Vec3(0, .5, 0)});
+    else if (kind == "Quad" || kind == "Sprite")
+        quad({-.5, -.5, 0}, {.5, -.5, 0}, {.5, .5, 0}, {-.5, .5, 0});
+    else if (kind == "Plane")
+        quad({-.5, 0, .5}, {.5, 0, .5}, {.5, 0, -.5}, {-.5, 0, -.5});
+    else if (kind == "Cube") {
+        for (int k = 0; k < 3; k++)
+            for (int s : {-1, 1}) {
+                Vec3 n{}, u{}, v{};
+                n[k] = s * .5f;
+                u[(k + 1) % 3] = .5f;
+                v[(k + 2) % 3] = s * .5f;
+                quad(n - u - v, n + u - v, n + u + v, n - u + v);
+            }
+    } else if (kind == "Sphere" || kind == "Cylinder" || kind == "Capsule") {
+        auto pt = [&](int i, int j) {
+            float a = glm::two_pi<float>() * i / 24, b = glm::pi<float>() * (j / 16.f - .5f);
+            float r = .5f * std::cos(b), y = .5f * std::sin(b);
+            if (kind == "Cylinder") {
+                r = .5f;
+                y = j ? .5f : -.5f;
+            }
+            if (kind == "Capsule") {
+                r *= .6f;
+                y = .6f * y + (j < 8 ? -.2f : .2f);
+            }
+            return Vec3(r * std::cos(a), y, r * std::sin(a));
+        };
+        for (int i = 0; i < 24; i++) {
+            int rings = kind == "Cylinder" ? 1 : 16;
+            for (int j = 0; j < rings; j++)
+                quad(pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j));
+            if (rings == 1) {
+                out.push_back({Vec3(0, .5, 0), pt(i + 1, 1), pt(i, 1)});
+                out.push_back({Vec3(0, -.5, 0), pt(i, 0), pt(i + 1, 0)});
+            }
+        }
+    } else
+        throw std::runtime_error("Unknown primitive " + kind);
+    return out;
+}
+static const std::vector<Tri> &primitive(const std::string &kind) {
+    if (kind.starts_with("model:"))
+        return Assets::model(kind.substr(6)).triangles;
+    thread_local std::map<std::string, std::vector<Tri>> cache;
+    if (!cache.contains(kind))
+        cache.emplace(kind, geometry(kind));
+    return cache.at(kind);
+}
+// Clip the entire local bounding box against each homogeneous frustum plane.
+static bool outside(const Mat4 &m) {
+    unsigned mask = 63;
+    for (int k = 0; k < 8; ++k) {
+        auto p = m * glm::vec4((k & 1) ? .5f : -.5f, (k & 2) ? .5f : -.5f, (k & 4) ? .5f : -.5f, 1);
+        unsigned side = 0;
+        for (int j = 0; j < 3; j++) {
+            if (p[j] < -p.w)
+                side |= 1u << (2 * j);
+            if (p[j] > p.w)
+                side |= 2u << (2 * j);
+        }
+        mask &= side;
+    }
+    return mask != 0;
+}
+Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect, bool grid) {
+    std::map<std::string, glm::uvec3> textures;
+    Frame f;
+    f.vp = cam.vp(world, aspect);
+    f.clear = cam.background;
+    bool shadows = false;
+    Vec3 sun = glm::normalize(Vec3(1, 2, 1)), light(0.7f);
+    for (auto &o : s.objects)
+        if (s.lights.contains(o.id) && s.enabled(o.id)) {
+            auto &l = s.lights.at(o.id);
+            sun = glm::normalize(Vec3(s.world(o.id)[2]));
+            light = l.color * l.intensity;
+            shadows = l.shadows;
+            break;
+        }
+    for (Vec3 v : {sun, Vec3(world[3]), light})
+        for (int i = 0; i < 3; i++)
+            f.texels.push_back(std::bit_cast<uint32_t>(v[i]));
+    if (grid) {
+        for (int k = -24; k <= 24; k++)
+            for (int j : {0, 1}) {
+                Vec3 start{}, end{}, width{};
+                start[j * 2] = -24;
+                end[j * 2] = 24;
+                start[2 - j * 2] = end[2 - j * 2] = float(k);
+                width[2 - j * 2] = k ? 0.009f : 0.018f;
+                Vec3 color = k ? glm::mix(f.clear, Vec3(.5f), k % 5 ? .21f : .42f)
+                               : (j ? Vec3(.21, .41, .69) : Vec3(.75, .26, .23));
+                for (auto p :
+                     {start - width, start + width, end + width, end + width, end - width, start - width})
+                    f.vertices.push_back({p, color});
+            }
+    }
+    std::vector<Tri> casters;
+    for (auto &o : s.objects) {
+        if (!s.meshes.contains(o.id) || !s.enabled(o.id))
+            continue;
+        auto &mesh = s.meshes.at(o.id);
+        auto model = s.world(o.id);
+        if (shadows && mesh.shape != "Sprite" && mesh.shape != "Triangle") {
+            for (const auto &tri : primitive(mesh.shape)) {
+                Tri transformed;
+                for (int j = 0; j < 3; ++j)
+                    transformed[j] = Vec3(model * glm::vec4(tri[j], 1));
+                casters.push_back(transformed);
+            }
+        }
+        if (outside(f.vp * model)) {
+            ++f.culled;
+            continue;
+        }
+        ++f.visible;
+        glm::uvec3 range{};
+        if (!mesh.texture.empty()) {
+            if (!textures.contains(mesh.texture)) {
+                auto &tex = Assets::texture(mesh.texture);
+                if (tex.rgba.size() + f.texels.size() > 32 * 1024 * 1024)
+                    throw std::runtime_error("Visible textures exceed 128 MiB");
+                textures[mesh.texture] = {uint32_t(f.texels.size()), uint32_t(tex.width),
+                                          uint32_t(tex.height)};
+                f.texels.insert(f.texels.end(), tex.rgba.begin(), tex.rgba.end());
+            }
+            range = textures.at(mesh.texture);
+        }
+        auto &tris = primitive(mesh.shape);
+        auto modelData = mesh.shape.starts_with("model:") ? &Assets::model(mesh.shape.substr(6)) : nullptr;
+        for (size_t index = 0; index < tris.size(); ++index) {
+            auto &t = tris[index];
+            Vec3 p[3];
+            for (int j = 0; j < 3; j++)
+                p[j] = Vec3(model * glm::vec4(t[j], 1));
+            auto n = glm::cross(p[1] - p[0], p[2] - p[0]);
+            if (glm::dot(n, n) < 1.e-20f)
+                continue;
+            glm::vec2 material{mesh.roughness, mesh.metallic};
+            if (mesh.shape == "Sprite" || mesh.shape == "Triangle")
+                material.x = -1;
+            auto normal = glm::abs(glm::cross(t[1] - t[0], t[2] - t[0]));
+            for (int j = 0; j < 3; j++) {
+                glm::vec2 uv;
+                if (modelData)
+                    uv = modelData->uv[index][j];
+                else if (normal.y > normal.x && normal.y > normal.z)
+                    uv = {.5f + t[j].x, .5f + t[j].z};
+                else
+                    uv = {.5f + (normal.x > normal.z ? t[j].z : t[j].x), .5f - t[j].y};
+                if (!std::isfinite(uv.x + uv.y))
+                    uv = {0, 0};
+                f.vertices.push_back({p[j], mesh.albedo, uv, range, glm::normalize(n), material});
+            }
+        }
+    }
+    if (shadows)
+        shadowMap(f, sun, casters);
+    if (cam.skybox) {
+        // Infinite background. A perspective ray field also gives orthographic scenes a horizon.
+        float slope = cam.orthographic ? .66f : std::tan(glm::radians(cam.fov) * .5f);
+        Vec3 right = glm::normalize(Vec3(world[0])), up = glm::normalize(Vec3(world[1])),
+             forward = -glm::normalize(Vec3(world[2]));
+        for (glm::vec2 p : {glm::vec2(-1, -1), glm::vec2(3, -1), glm::vec2(-1, 3)}) {
+            auto ray = forward + slope * (p.x * aspect * right + p.y * up);
+            f.vertices.push_back({ray, {cam.hour, cam.clouds, 0}, p, {}, {}, {-2, 0}});
+        }
+    }
+    return f;
+}
+std::optional<Id> pick(const Scene &s, const Mat4 &vp, glm::vec2 ndc) {
+    float best = 1;
+    std::optional<Id> hit;
+    for (auto &o : s.objects) {
+        if (!s.meshes.contains(o.id) || !s.enabled(o.id))
+            continue;
+        auto inv = glm::inverse(vp * s.world(o.id));
+        auto unproject = [&](float z) {
+            auto p = inv * glm::vec4(ndc, z, 1);
+            return Vec3(p) / p.w;
+        };
+        auto start = unproject(-1), ray = unproject(1) - start;
+        for (auto &t : primitive(s.meshes.at(o.id).shape)) {
+            auto a = t[1] - t[0], b = t[2] - t[0], h = glm::cross(ray, b), r = start - t[0];
+            float det = glm::dot(a, h);
+            if (std::abs(det) < 1.e-8f)
+                continue;
+            float u = glm::dot(r, h) / det, v = glm::dot(ray, glm::cross(r, a)) / det,
+                  d = glm::dot(b, glm::cross(r, a)) / det;
+            if (u >= 0 && v >= 0 && u + v <= 1 && d > 0 && d < best) {
+                best = d;
+                hit = o.id;
+            }
+        }
+    }
+    return hit;
+}
+} // namespace Dov

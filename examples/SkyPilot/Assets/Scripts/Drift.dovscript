@@ -1,0 +1,14 @@
+import dov.engine
+import dov.input
+
+class Drift extends Behaviour:
+    public float speed = 6
+    public float distance = 55
+
+    override void update(float deltaTime):
+        float step = speed * deltaTime
+        if Input.getKey("Shift"):
+            step *= 2
+        transform.position.z += step
+        if transform.position.z > 9:
+            transform.position.z -= distance

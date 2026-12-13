@@ -1,0 +1,11 @@
+import dov.engine
+
+class Sunlight extends Behaviour:
+    public float daylight = 1.48
+    public float moonlight = 0.28
+
+    override void lateUpdate(float deltaTime):
+        if sky.hour >= 19 or sky.hour < 5:
+            light.intensity = moonlight
+        else:
+            light.intensity = daylight

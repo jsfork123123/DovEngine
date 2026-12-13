@@ -1,0 +1,42 @@
+DovEngine 0.2.1 - ANTEPRIMA SORGENTI, NON COMPILATA
+Leggi docs/Update-0.2.1.md e docs/Compilazione.md.
+Le istruzioni per la build binaria qui sotto si riferiscono alla precedente 0.2.0.
+
+DovEngine 0.2.0   /   Windows x64   /   Alpha
+
+Quick start
+
+1. Extract the entire ZIP into a new writable folder.
+2. Run DovEditor.exe. In DovHub, choose Sky Pilot and click Create project.
+3. Press Play. Use A/D to steer, W/S to climb or dive, Shift to boost
+   and Space to switch between sunset, night and daylight.
+4. Press Stop. Select Glider and set speed to 7 in the Inspector.
+   Click Edit next to Pilot.dovscript to change its code.
+5. Press Ctrl+S in the editor to save the scene. The script file has its
+   own Save command. Press Play again to load the latest version.
+
+Play-SkyPilot.cmd starts the bundled sample directly in DovRuntime.
+Edit-SkyPilot.cmd opens the bundled sample in DovEditor.
+
+Per iniziare
+
+1. Estrai tutto lo ZIP in una nuova cartella scrivibile.
+2. Apri DovEditor.exe e crea un progetto con il modello Sky Pilot.
+3. Premi Play. Usa A/D per virare, W/S per salire o scendere,
+   Shift per accelerare e Spazio per cambiare il cielo.
+4. Premi Stop e seleziona Glider. Cambia speed oppure premi Edit
+   accanto a Pilot.dovscript. Salva il codice e poi la scena.
+5. Nei progetti esistenti scegli Daylight, Sunset o Night dal menu Sky.
+   Per regolare ora e nuvole seleziona la camera attiva.
+
+Keep the DLLs and platforms folder beside the executables. A graphics
+driver with Vulkan or OpenGL 4.5 is required. This release was tested
+on Linux offscreen. Windows x64 binaries were cross-compiled and checked
+for DLL imports. A native Windows run has not been verified.
+
+Back up older projects before saving them in 0.2.0. Saving a new scene
+from 0.1.0 can drop script components and sky settings. Keep the entire
+Assets folder together when moving your scenes.
+
+Read docs/DovScript.md for the scripting guide, README.md for controls
+and docs/Stato.md for the remaining features and limitations.

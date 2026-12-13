@@ -1,0 +1,8 @@
+file(WRITE "${OUT}" "#pragma once\n#include <cstdint>\nnamespace Dov::Shader {\n")
+foreach(kind IN ITEMS vert frag)
+    file(READ "${DIR}/flat.${kind}" src)
+    file(READ "${BIN}/flat.${kind}.spv" spv HEX)
+    string(REGEX REPLACE "(..)(..)(..)(..)" "0x\\4\\3\\2\\1," words "${spv}")
+    file(APPEND "${OUT}" "inline constexpr char ${kind}[] = R\"DOV(${src})DOV\";\ninline constexpr uint32_t ${kind}Spv[]={${words}};\n")
+endforeach()
+file(APPEND "${OUT}" "}\n")

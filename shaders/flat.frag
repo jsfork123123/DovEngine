@@ -1,0 +1,120 @@
+#version 450 core
+layout(location=0) in vec3 tint;
+layout(location=1) in vec2 uv;
+layout(location=2) flat in uvec3 info;
+layout(location=3) in vec3 world;
+layout(location=4) flat in vec3 normal;
+layout(location=5) flat in vec2 surface;
+layout(location=0) out vec4 outColor;
+layout(std430,binding=0) readonly buffer Atlas { uint pixels[]; };
+
+vec3 fetch3(uint i){
+    return uintBitsToFloat(uvec3(pixels[i],pixels[i+1u],pixels[i+2u]));
+}
+float visibility(float nl){
+    uint base=pixels[0];
+    if(base==0u)return 1.0;
+    int side=int(pixels[base]);
+    vec3 p=vec3(dot(world,fetch3(base+1u)),dot(world,fetch3(base+4u)),
+                dot(world,fetch3(base+7u)))+fetch3(base+10u);
+    ivec2 c=ivec2(p.xy);
+    if(any(lessThan(c,ivec2(1)))||any(greaterThanEqual(c,ivec2(side-1))))return 1.0;
+    float sum=0.0;
+    float bias=0.75+2.5*(1.0-nl);
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        uint i=base+13u+uint((c.y+y)*side+c.x+x);
+        sum+=step(uintBitsToFloat(pixels[i]),p.z+bias);
+    }
+    return sum/9.0;
+}
+vec3 unit(vec3 v){return v*inversesqrt(max(dot(v,v),1.e-12));}
+// Cook-Torrance direct light, GGX normal distribution and Schlick approximations.
+vec3 shade(vec3 rgb){
+    vec3 l=fetch3(1u), v=unit(fetch3(4u)-world), h=unit(v+l);
+    vec3 n=dot(v,normal)<0.0?-normal:normal;
+    float nl=max(dot(n,l),0.0),nv=max(dot(n,v),0.001),nh=max(dot(n,h),0.0);
+    float r=clamp(surface.x,0.08,1.0),metal=clamp(surface.y,0.0,1.0);
+    float a2=r*r*r*r;
+    float d=nh*nh*(a2-1.0)+1.0;
+    float distribution=a2/(3.14159265*d*d);
+    float k=(r+1.0)*(r+1.0)*0.125;
+    float masking=nv/(nv*(1.0-k)+k)*nl/(nl*(1.0-k)+k);
+    vec3 albedo=pow(max(rgb,vec3(0)),vec3(2.2));
+    vec3 f0=mix(vec3(.04),albedo,metal);
+    vec3 fresnel=f0+(1.0-f0)*pow(clamp(1.0-dot(v,h),0.0,1.0),5.0);
+    vec3 spec=distribution*masking*fresnel/max(4.0*nl*nv,0.001);
+    vec3 diffuse=(1.0-fresnel)*(1.0-metal)*albedo/3.14159265;
+    vec3 ambient=albedo*.18+metal*f0*.08;
+    vec3 radiance=ambient+(diffuse+spec)*fetch3(7u)*nl*visibility(nl)*3.1;
+    return pow(clamp(radiance,0.0,1.0),vec3(1.0/2.2));
+}
+// The sky is evaluated on view directions, independently of camera translation.
+float hash21(vec2 p){
+    vec3 n=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+    n+=dot(n,n.yzx+33.33);
+    return fract((n.x+n.y)*n.z);
+}
+float noise2(vec2 uv){
+    vec2 i=floor(uv), f=fract(uv);
+    f=f*f*(3.-2.*f);
+    return mix(mix(hash21(i), hash21(i+vec2(1,0)),f.x),
+               mix(hash21(i+vec2(0,1)),hash21(i+1.),f.x), f.y);
+}
+float cloudField(vec2 p){
+    mat2 roll=mat2(1.69,1.18,-1.18,1.69);
+    float v=.55*noise2(p);p=roll*p+4.71;
+    v+=.26*noise2(p);p=roll*p+2.06;
+    v+=.13*noise2(p);p=roll*p+7.82;
+    return v+.06*noise2(p);
+}
+vec3 skyColor(vec3 ray,float hour,float clouds){
+    float angle=(hour-6.)*0.261799388;
+    float height=sin(angle);
+    float day=smoothstep(-.23,.38,height);
+    float dusk=1.-smoothstep(.02,.43,abs(height));
+    vec3 sun=normalize(vec3(-.72*cos(angle)-.35,height*.79,-1.));
+    float glow=max(dot(ray,sun),0.);
+    float y=clamp(ray.y,0.,1.);
+    vec3 horizon=mix(vec3(.085,.132,.256),vec3(.83,.934,1.),day);
+    vec3 top=mix(vec3(.017,.027,.090),vec3(.085,.392,.8),day);
+    horizon=mix(horizon,vec3(1.,.51,.294),dusk*(.65+.35*glow));
+    top=mix(top,vec3(.244,.2,.447),dusk*.82);
+    vec3 sky=mix(horizon,top,1.-exp(-y*3.4));
+    sky+=vec3(.92,.63,.3)*(.16+.27*dusk)*pow(glow,16.)*smoothstep(-.18,.05,height);
+    sky+=vec3(1.,.88,.5)*smoothstep(.9992,.9996,glow)*smoothstep(-.12,.06,height);
+    float night=1.-smoothstep(-.45,-.04,height);
+    vec2 stars=ray.xz/(1.+max(0.,ray.y))*440.;
+    float sparkle=hash21(floor(stars));
+    sky+=night*vec3(.82,.89,1.)*smoothstep(.992,1.,sparkle)*(1.-smoothstep(.06,.38,length(fract(stars)-.5)))*smoothstep(.02,.2,y);
+    vec3 moon=normalize(vec3(-.42,.278,-1.));
+    float m=max(dot(ray,moon),0.);
+    sky+=night*vec3(.7,.82,1.)*(.23*pow(m,75.)+.88*smoothstep(.99925,.99952,m));
+    if(ray.y>0. && clouds>0.){
+        vec2 p=ray.xz/(y+.10)*1.48+vec2(4.5,2.1);
+        float density=cloudField(p);
+        float cut=.79-.56*clouds;
+        float cover=smoothstep(cut-.08,cut+.07,density)*smoothstep(0.,.135,y)*smoothstep(0.,.16,clouds);
+        float lit=smoothstep(cut,cut+.22,density+.07*y);
+        vec3 cloud=mix(vec3(.66,.775,.91),vec3(1.,.994,.97),lit);
+        cloud=mix(cloud,mix(vec3(.49,.324,.49),vec3(1.,.775,.56),lit),dusk);
+        cloud=mix(cloud,vec3(.09,.127,.225)+lit*.075,night);
+        sky=mix(sky,cloud,cover*.96);
+    }
+    vec3 ground=mix(vec3(.033,.06,.12),vec3(.29,.50,.70),day);
+    ground=mix(ground,vec3(.26,.205,.384),dusk*.85);
+    return mix(sky,ground,1.-exp(3.2*min(ray.y,0.)));
+}
+void main(){
+    vec4 texel=vec4(1.0);
+    if(info.y!=0u){
+        uvec2 p=uvec2(clamp(uv,vec2(0),vec2(1))*vec2(info.yz-1u)+0.5);
+        texel=unpackUnorm4x8(pixels[info.x+p.y*info.y+p.x]);
+        if(texel.a<0.5)discard;
+    }
+    vec3 rgb=tint*texel.rgb;
+    if(surface.x>=0.0)rgb=shade(rgb);
+    if(surface.x < -1.5){
+        rgb=skyColor(unit(world),tint.x,tint.y);
+    }
+    outColor=vec4(clamp(rgb,0.0,1.0),1.0);
+}

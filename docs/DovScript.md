@@ -1,0 +1,82 @@
+# DovScript in DovEngine 0.2.1 (source preview)
+
+> The 0.2.1 additions are source changes awaiting a full build and runtime verification. See [Update-0.2.1](Update-0.2.1.md).
+
+DovScript runs on the engine’s own bytecode interpreter. The same source files run in the editor and in DovRuntime. You can try it without installing an external compiler.
+
+## Your first change
+
+1. Create a **Sky Pilot** project, press **Play**, and use W, A, S and D or the arrow keys to fly. Hold **Shift** to speed up the scenery. Press **Space** once for night and again for daylight. Click the Game view if the keyboard focus moved to another panel.
+2. Press **Stop** and select **Glider**. In the Inspector change **speed** from 4 to 7, press Enter, then play again. **Reset values** restores the defaults from the script for that object.
+3. Press **Stop**. Click **Edit** beside `Pilot.dovscript`. Find `sky.hour = 22` and change 22 to 21. Use **Check** to compile, then **Save script**. The next Play loads the new code. A syntax error highlights the relevant line.
+4. Save the scene with **Ctrl+S** to keep attachments and Inspector overrides. The script file is saved separately. All objects using the file share the source but have independent variables. Scene undo and Stop do not revert file edits.
+
+![Pilot behaviour in the built-in editor](ScriptEditor.png)
+
+## Make a new behaviour
+
+Create a cube, select it, click **Script** in the toolbar and choose **New movement script**. Enter `Hover`, click **Create and edit**, then replace the starter with this code. Press **Save and attach**, save the scene and press **Play**.
+
+```text
+import dov.engine
+import dov.math
+
+class Hover extends Behaviour:
+    public float amplitude = 0.4
+    public float turn = 55
+    private float base = 0
+
+    override void start():
+        base = transform.position.y
+
+    override void update(float deltaTime):
+        transform.position.y = base + Math.sin(Time.time * 2) * amplitude
+        transform.rotation.y += turn * deltaTime
+```
+
+The cube floats around its starting height and turns at 55 degrees per second. Change `amplitude` in the Inspector to adjust the travel distance. If the object is outside the camera view, check **Game** before pressing **Play**.
+
+To reuse the file, select another object, choose **Script**, pick `Hover.dovscript` in the list and click **Attach script**. Click **Script** again or **Add component → DovScript** to attach another script. Use the minus button to detach the component without deleting its file. Double-clicking a file in Project opens the code editor. To import an external script, use **Ctrl+I**. A valid script attaches automatically if an object is selected and Play is stopped.
+
+## Sky controls
+
+The **Sky** menu changes the active camera. Daylight sets 14.0, Sunset sets 17.4 and Night sets 22.0. Solid uses the camera’s background colour. Select the active camera and vary **Hour** or **Cloud cover** for finer control. Decimal hours use fractions of an hour, so 17.5 means 17:30. A higher cloud value increases cover. The directional light controls how bright the objects appear. Sky Pilot uses `Sunlight.dovscript` to dim this light at night. In other projects you can attach the same script to a directional light.
+
+A script on any active object can advance the sky. Enable the procedural sky first. This example completes one cycle in 120 seconds.
+
+```text
+import dov.engine
+
+class Clock extends Behaviour:
+    public float hoursPerSecond = 0.2
+
+    override void update(float deltaTime):
+        sky.hour += hoursPerSecond * deltaTime
+```
+
+## Language reference
+
+Use one class extending `Behaviour` per file under `Assets/Scripts`. Indent each block consistently. Tab inserts four spaces in the editor. Both `#` and `//` start a comment. Imports available in this alpha are `dov.engine`, `dov.math` and `dov.input`.
+
+| Feature | Supported in this build |
+| --- | --- |
+| Fields | `public float` in the Inspector. Private fields can be `float`, `bool` or `Vector3` with literal initializers |
+| Locals | `float`, `bool`, `Vector3` and inferred `var` with an initializer. Booleans use numeric 0 and 1 |
+| Statements | Assignment, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `while`, `return` and `pass` |
+| Expressions | Parentheses, arithmetic, comparisons, `and`, `or`, `not`. Logical operations evaluate both operands |
+| Vectors | `Vector3(x, y, z)`, vector addition and subtraction, scalar multiplication and division, individual `.x`, `.y`, `.z` components; `Vector3.length`, `normalize`, `dot`, `cross` |
+| Maths | `Math.sin`, `cos`, `sqrt`, `abs`, `min`, `max`, `clamp` with the Math prefix. Also `Math.floor`, `ceil`, `atan2`, `lerp`, `tan`, `pow`. Trig uses radians |
+| Local transform | `transform.position`, `transform.rotation` in degrees, `transform.scale` with nonzero components |
+| Graphics | `renderer.color` is an RGB vector in 0–1 on a mesh. `light.intensity` is 0–10 on a directional light. `sky.hour` wraps at 24 and `sky.clouds` is 0–1 |
+| Time | Read-only `Time.time` and `Time.deltaTime` in seconds |
+| Axes | `Input.getAxis("Horizontal")` uses A/D or left/right. `Input.getAxis("Vertical")` uses S/W or down/up. Values are −1, 0 or 1. `WASDHorizontal` and `WASDVertical` exclude arrows. `Mouse X` and `Mouse Y` return per-frame pixel deltas in update/lateUpdate. |
+| Keys | `Input.getKey("Shift")` while held. `Input.getKeyDown("Space")` on a new press; `Input.getKeyUp("Space")` on release. Supports A–Z, 0–9, arrows, Space, Shift, Ctrl, Alt, Tab, Backspace, Enter and MouseLeft/MouseRight/MouseMiddle (editor shortcuts may take priority). |
+| Output | `Debug.log("Ready")` or a numeric/vector expression. Messages appear in Console and the standalone log |
+
+## Lifecycle and limits
+
+On first activation each instance receives `awake()`, `onEnable()` and `start()`. An enabled instance can receive `fixedUpdate(float deltaTime)` at 60 simulation steps per second, then `update(float deltaTime)` and `lateUpdate(float deltaTime)` once per frame. Use update for key presses. Pause suspends simulation and Step advances by 1/60 second. Disabling triggers `onDisable()`, reactivating calls `onEnable()`, and Stop calls `onDestroy()` on started instances. Stop restores the original scene.
+
+The engine supports multiple different scripts per object. Each attachment has its own fields, lifecycle and enabled state. Callbacks run in attachment order within each object. Duplicate filenames are rejected by the editor. Source files are limited to 64 KiB. A callback has a budget of 12,000 VM instructions. An error stops that instance for the session and prints a diagnostic. Check the Console, stop, fix the script and press Play again. All referenced files are compiled on Play, including disabled components. Keep the Scripts folder together with the scene when moving the project.
+
+Only the lifecycle methods above are supported. User-defined helper functions, arbitrary object lookup, physics callbacks, a breakpoint debugger and live code reload during Play are future work. The sample rings are visual markers. Sky Pilot demonstrates movement and sky controls without collision detection or scoring.

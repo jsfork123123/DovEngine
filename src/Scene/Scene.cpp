@@ -1,0 +1,242 @@
+#include <DovEngine/Scene.hpp>
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <set>
+#include <utility>
+namespace Dov {
+using J = nlohmann::json;
+static J arr(Vec3 v) {
+    return {v.x, v.y, v.z};
+}
+static Vec3 vec(const J &a) {
+    if (!a.is_array() || a.size() != 3)
+        throw std::runtime_error("Expected a vector of length 3");
+    Vec3 v{a.at(0).get<float>(), a.at(1).get<float>(), a.at(2).get<float>()};
+    for (int i = 0; i < 3; i++)
+        if (!(std::abs(v[i]) <= 1.e7f))
+            throw std::runtime_error("Invalid vector");
+    return v;
+}
+Id Scene::create(std::string name, std::string shape) {
+    Id id = uuid();
+    objects.push_back({id, {}, name});
+    if (shape == "Camera")
+        cameras[id] = {};
+    else if (shape == "Light")
+        lights[id] = {};
+    else if (shape != "Empty")
+        meshes[id].shape = shape;
+    return id;
+}
+const Object &Scene::at(const Id &id) const {
+    auto it = std::ranges::find(objects, id, &Object::id);
+    if (it == objects.end())
+        throw std::runtime_error("Unknown entity " + id);
+    return *it;
+}
+Object &Scene::at(const Id &id) {
+    return const_cast<Object &>(std::as_const(*this).at(id));
+}
+bool Scene::contains(const Id &id) const {
+    return std::ranges::find(objects, id, &Object::id) != objects.end();
+}
+bool Scene::enabled(const Id &id) const {
+    for (Id p = id; !p.empty(); p = at(p).parent)
+        if (!at(p).active)
+            return false;
+    return true;
+}
+void Scene::reparent(const Id &child, const Id &parent) {
+    size_t limit = objects.size();
+    for (Id p = parent; !p.empty(); p = at(p).parent)
+        if (p == child || !limit--)
+            throw std::runtime_error("Parenting cycle");
+    at(child).parent = parent;
+}
+void Scene::erase(const Id &id) {
+    Id key = id;
+    std::vector<Id> kids;
+    for (auto &o : objects)
+        if (o.parent == key)
+            kids.push_back(o.id);
+    for (auto &kid : kids)
+        erase(kid);
+    cameras.erase(key);
+    spins.erase(key);
+    meshes.erase(key);
+    lights.erase(key);
+    scripts.erase(key);
+    std::erase_if(objects, [&](auto &o) { return o.id == key; });
+}
+Id Scene::duplicate(const Id &id, Id root) {
+    Object o = at(id);
+    Id source = o.id;
+    std::vector<Id> kids;
+    for (auto &k : objects)
+        if (k.parent == source)
+            kids.push_back(k.id);
+    if (root.empty())
+        o.name += " copy";
+    else
+        o.parent = root;
+    Id dest = o.id = uuid();
+    objects.push_back(o);
+    auto copy = [&](auto &pool) {
+        if (pool.contains(source))
+            pool[dest] = pool.at(source);
+    };
+    copy(meshes);
+    copy(spins);
+    copy(cameras);
+    copy(lights);
+    copy(scripts);
+    for (auto &kid : kids)
+        duplicate(kid, dest);
+    return dest;
+}
+Mat4 Scene::world(const Id &id) const {
+    Mat4 m(1);
+    for (Id p = id; !p.empty(); p = at(p).parent)
+        m = at(p).transform.matrix() * m;
+    return m;
+}
+std::optional<Id> Scene::camera() const {
+    for (auto &o : objects)
+        if (cameras.contains(o.id) && enabled(o.id))
+            return o.id;
+    return {};
+}
+void Scene::tick(float dt) {
+    for (auto &[id, s] : spins)
+        if (enabled(id))
+            at(id).transform.rotation += s.degrees * dt;
+}
+std::string Scene::serialize() const {
+    J nodes = J::array();
+    for (auto &o : objects) {
+        auto &t = o.transform;
+        auto &i = o.id;
+        J j = {{"id", i},
+               {"name", o.name},
+               {"parent", o.parent},
+               {"active", o.active},
+               {"layer", o.layer},
+               {"tag", o.tag},
+               {"position", arr(t.position)},
+               {"rotation", arr(t.rotation)},
+               {"scale", arr(t.scale)}};
+        if (meshes.contains(i)) {
+            auto &m = meshes.at(i);
+            j["mesh"] = {{"shape", m.shape}, {"albedo", arr(m.albedo)}};
+            if (m.roughness != .68f)
+                j["mesh"]["roughness"] = m.roughness;
+            if (m.metallic != 0)
+                j["mesh"]["metallic"] = m.metallic;
+            if (!m.texture.empty())
+                j["mesh"]["texture"] = m.texture;
+        }
+        if (cameras.contains(i)) {
+            auto &c = cameras.at(i);
+            j["camera"] = {{"fov", c.fov},        {"near", c.nearPlane},
+                           {"far", c.farPlane},   {"ortho", c.orthographic},
+                           {"size", c.orthoSize}, {"clear", arr(c.background)}};
+            j["camera"]["skybox"] = c.skybox;
+            j["camera"]["hour"] = c.hour;
+            j["camera"]["clouds"] = c.clouds;
+        }
+        if (spins.contains(i))
+            j["spin"] = arr(spins.at(i).degrees);
+        if (lights.contains(i)) {
+            auto &l = lights.at(i);
+            j["light"] = {{"color", arr(l.color)}, {"intensity", l.intensity}};
+            if (l.shadows)
+                j["light"]["shadows"] = true;
+        }
+        if (scripts.contains(i) && !scripts.at(i).empty()) {
+            const auto &list = scripts.at(i);
+            auto encode = [](const ScriptComponent &sc) -> J {
+                return {{"file", sc.file}, {"enabled", sc.enabled}, {"values", sc.values}};
+            };
+            if (list.size() == 1)
+                j["script"] = encode(list.front());
+            else {
+                j["scripts"] = J::array();
+                for (const auto &sc : list)
+                    j["scripts"].push_back(encode(sc));
+            }
+        }
+        nodes.push_back(j);
+    }
+    return J{{"format", 1}, {"objects", nodes}}.dump(2);
+}
+Scene Scene::parse(std::string_view data) {
+    auto doc = J::parse(data);
+    if (doc.at("format") != 1 || !doc.at("objects").is_array())
+        throw std::runtime_error("Invalid scene format");
+    Scene s;
+    std::set<Id> seen;
+    for (auto &j : doc.at("objects")) {
+        Id id = j.at("id");
+        if (id.empty() || !seen.insert(id).second)
+            throw std::runtime_error("Invalid or duplicate ID");
+        Transform t{vec(j.at("position")), vec(j.at("rotation")), vec(j.at("scale"))};
+        for (int i = 0; i < 3; ++i)
+            if (std::abs(t.scale[i]) < 0.0001f)
+                throw std::runtime_error("Singular transform");
+        s.objects.push_back({id, j.value("parent", ""), j.at("name"), j.value("tag", "Untagged"),
+                             j.value("layer", 0), j.value("active", true), t});
+        if (j.contains("mesh")) {
+            auto &m = j.at("mesh");
+            s.meshes[id] = {m.at("shape"), vec(m.at("albedo")), m.value("texture", ""),
+                            m.value("roughness", .68f), m.value("metallic", 0.f)};
+        }
+        if (j.contains("camera")) {
+            auto &c = j.at("camera");
+            s.cameras[id] = {c.at("fov"),
+                             c.at("near"),
+                             c.at("far"),
+                             c.at("size"),
+                             c.at("ortho"),
+                             vec(c.at("clear")),
+                             c.value("skybox", !c.at("ortho").get<bool>()),
+                             std::clamp(c.value("hour", 14.f), 0.f, 24.f),
+                             std::clamp(c.value("clouds", .52f), 0.f, 1.f)};
+            s.cameras[id].projection(1);
+        }
+        auto addScript = [&](const J &sc) {
+            s.scripts[id].push_back({sc.at("file").get<std::string>(),
+                             sc.value("values", std::map<std::string, float>{}), sc.value("enabled", true)});
+        };
+        if (j.contains("scripts")) {
+            if (!j.at("scripts").is_array())
+                throw std::runtime_error("Expected a scripts array");
+            for (const auto &sc : j.at("scripts"))
+                addScript(sc);
+        } else if (j.contains("script"))
+            addScript(j.at("script"));
+        if (j.contains("spin"))
+            s.spins[id] = {vec(j.at("spin"))};
+        if (j.contains("light")) {
+            auto &l = j.at("light");
+            s.lights[id] = {vec(l.at("color")), l.at("intensity"), l.value("shadows", false)};
+        }
+    }
+    for (auto &o : s.objects)
+        s.reparent(o.id, o.parent);
+    return s;
+}
+Scene Scene::demo() {
+    Scene s;
+    auto c = s.create("Main Camera", "Camera");
+    s.at(c).transform = {{0, 2.4f, 6}, {-16, 0, 0}};
+    auto a = s.create("Prism", "Cube");
+    s.at(a).transform = {{0.95f, 0.67f, 0}, {0, 32, 0}, Vec3(1.34f)};
+    s.spins[a] = {};
+    auto b = s.create("Signal", "Triangle");
+    s.at(b).transform = {{-1.0f, 0.74f, 0}, {0, 0, 0}, Vec3(1.55f)};
+    s.meshes[b].albedo = {1, 0.47f, 0.21f};
+    auto l = s.create("Sun", "Light");
+    s.at(l).transform = {{2, 4, 1}, {-50, 32, 0}};
+    return s;
+}
+} // namespace Dov

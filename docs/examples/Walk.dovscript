@@ -1,0 +1,24 @@
+import dov.engine
+import dov.input
+import dov.math
+
+class Walk extends Behaviour:
+    public float speed = 5
+    public float sprintSpeed = 10
+
+    override void update(float deltaTime):
+        float x = Input.getAxis("WASDHorizontal")
+        float z = Input.getAxis("WASDVertical")
+        Vector3 heading = transform.forward
+        heading.y = 0
+        heading = Vector3.normalize(heading)
+        Vector3 right = transform.right
+        right.y = 0
+        right = Vector3.normalize(right)
+        Vector3 movement = heading * z + right * x
+        if Vector3.length(movement) > 1:
+            movement = Vector3.normalize(movement)
+        float currentSpeed = speed
+        if Input.getKey("Shift"):
+            currentSpeed = sprintSpeed
+        transform.position += movement * currentSpeed * deltaTime
