@@ -6,7 +6,7 @@ QIcon logo() {
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor("#5ae1bb"));
+    p.setBrush(QColor("#df344b"));
     p.drawPolygon(QPolygonF{{10, 8},
                             {44, 8},
                             {72, 36},
@@ -18,7 +18,7 @@ QIcon logo() {
                             {53, 40},
                             {38, 25},
                             {24, 25}});
-    p.setBrush(QColor("#95adff"));
+    p.setBrush(QColor("#f5d7dc"));
     p.drawPolygon(QPolygonF{{11, 23}, {29, 40}, {11, 57}});
     return QIcon(img);
 }
@@ -27,7 +27,7 @@ QIcon objectIcon(QString type) {
     img.fill(Qt::transparent);
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor("#a8b8d5"), 2.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(QColor("#b5b5bc"), 2.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     if (type == "Light") {
         p.setPen(QPen(QColor("#ffc266"), 2.6));
         p.drawEllipse(QPoint(20, 20), 8, 8);
@@ -58,61 +58,82 @@ void theme() {
     QApplication::setStyle("Fusion");
     QApplication::setWindowIcon(logo());
     QPalette palette;
-    palette.setColor(QPalette::Window, QColor("#1a1e26"));
-    palette.setColor(QPalette::WindowText, QColor("#e2e7f2"));
-    palette.setColor(QPalette::Base, QColor("#141820"));
-    palette.setColor(QPalette::Text, QColor("#e2e7f2"));
-    palette.setColor(QPalette::Button, QColor("#2b313c"));
-    palette.setColor(QPalette::ButtonText, QColor("#e2e7f2"));
-    palette.setColor(QPalette::Highlight, QColor("#28554f"));
-    palette.setColor(QPalette::HighlightedText, QColor("#f0fffa"));
-    palette.setColor(QPalette::PlaceholderText, QColor("#8894a8"));
+    palette.setColor(QPalette::Window, QColor("#151515"));
+    palette.setColor(QPalette::WindowText, QColor("#f2f2f2"));
+    palette.setColor(QPalette::Base, QColor("#0d0d0d"));
+    palette.setColor(QPalette::AlternateBase, QColor("#191919"));
+    palette.setColor(QPalette::Text, QColor("#f2f2f2"));
+    palette.setColor(QPalette::Button, QColor("#252525"));
+    palette.setColor(QPalette::ButtonText, QColor("#f2f2f2"));
+    palette.setColor(QPalette::Highlight, QColor("#a91b30"));
+    palette.setColor(QPalette::HighlightedText, QColor("#ffffff"));
+    palette.setColor(QPalette::PlaceholderText, QColor("#a8a8a8"));
+    palette.setColor(QPalette::ToolTipBase, QColor("#222222"));
+    palette.setColor(QPalette::ToolTipText, QColor("#f2f2f2"));
+    palette.setColor(QPalette::Link, QColor("#ff8393"));
+    for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+        palette.setColor(QPalette::Disabled, role, QColor("#858585"));
     QApplication::setPalette(palette);
     qApp->setStyleSheet(R"CSS(
-    QWidget {font-size:13px;color:#dce2ed}
-    QMainWindow, QDialog {background:#191d25}
-    QMainWindow::separator {background:#10141a;width:4px;height:4px}
-    QMainWindow::separator:hover {background:#46b79f}
-    QDockWidget::title {font-weight:600;background:#222731;padding:9px 10px;color:#e6eaf2}
-    QToolBar {background:#20252e;border:0;border-bottom:1px solid #10141a;spacing:4px;padding:5px}
-    QMenuBar {padding:2px;background:#191d25}
-    QMenuBar::item {padding:4px 9px}
-    QMenuBar::item:selected,QMenu::item:selected {background:#355550}
-    QMenu {background:#252b36;border:1px solid #3c4656;padding:4px}
-    QMenu::item {padding:6px 24px 6px 12px}
-    QToolButton,QPushButton,QComboBox {border:1px solid #353d4c;background:#292f3b;border-radius:4px;padding:6px 10px}
-    QToolButton:hover,QPushButton:hover,QComboBox:hover {background:#353f50}
-    QToolButton:checked,QPushButton:checked {color:#81f2ce;background:#204941;border-color:#326258}
-    QPushButton#primary {color:#112b26;background:#64ddba;font-weight:600;border-color:#64ddba}
-    QPushButton#primary:hover {background:#8ff5d5}
-    QPushButton:disabled,QToolButton:disabled {color:#667285;background:#202632;border-color:#303643}
-    QTreeWidget,QListWidget,QPlainTextEdit {background:#191d25;border:none;outline:none}
-    QTreeWidget::item,QListWidget::item{border-radius:3px;padding:4px 2px}
-    QTreeWidget::item:selected,QListWidget::item:selected {background:#255048;color:#c3fff1}
-    QTreeWidget::item:hover,QListWidget::item:hover {background:#303945}
-    QLineEdit,QDoubleSpinBox,QSpinBox {border:1px solid #343d4c;background:#12161e;padding:5px;border-radius:4px;selection-background-color:#336056}
-    QLineEdit:focus,QDoubleSpinBox:focus,QSpinBox:focus {border:1px solid #56c5a5}
-    QScrollArea {border:none}
-    QScrollBar:vertical {width:9px;background:#1a1e26}
-    QScrollBar::handle:vertical {background:#404958;border-radius:4px;min-height:20px}
-    QScrollBar::sub-line:vertical,QScrollBar::add-line:vertical {height:0}
+    QWidget {font-size:13px;color:#f2f2f2}
+    QWidget:disabled {color:#858585}
+    QMainWindow,QDialog {background:#151515}
+    QMainWindow::separator {background:#0d0d0d;width:5px;height:5px}
+    QMainWindow::separator:hover {background:#b91f35}
+    QDockWidget::title {font-weight:600;background:#202020;padding:9px 10px;color:#f0f0f0;border-left:3px solid #b91f35}
+    QToolBar {background:#191919;border:0;border-bottom:1px solid #333333;spacing:5px;padding:7px}
+    QToolBar::separator {width:1px;background:#383838;margin:4px}
+    QMenuBar {padding:3px;background:#101010}
+    QMenuBar::item {padding:5px 10px}
+    QMenuBar::item:selected,QMenu::item:selected {background:#a91b30;color:white}
+    QMenu {background:#202020;border:1px solid #3c3c3c;padding:5px}
+    QMenu::item {padding:7px 25px 7px 13px}
+    QMenu::separator {height:1px;background:#383838;margin:4px 8px}
+    QToolButton,QPushButton,QComboBox {border:1px solid #414141;background:#242424;border-radius:4px;padding:6px 10px}
+    QToolButton:hover,QPushButton:hover,QComboBox:hover {background:#333333;border-color:#626262}
+    QToolButton:pressed,QPushButton:pressed {background:#121212;border-color:#b91f35}
+    QToolButton:checked,QPushButton:checked {color:white;background:#7c1727;border-color:#d23a4e}
+    QPushButton#primary {color:white;background:#b91f35;font-weight:600;border-color:#d23a4e}
+    QPushButton#primary:hover {background:#c8273e}
+    QPushButton#primary:pressed {background:#861629}
+    QPushButton#stop {color:#ffb5bf;background:#34181d;border-color:#963246;font-weight:600}
+    QPushButton#stop:hover {background:#7c1727;color:white}
+    QPushButton:disabled,QToolButton:disabled,QComboBox:disabled,QPushButton#primary:disabled,QPushButton#stop:disabled {color:#858585;background:#1b1b1b;border-color:#333333}
+    QPushButton:focus,QToolButton:focus,QComboBox:focus {border:1px solid #ee6578}
+    QTreeWidget,QListWidget,QPlainTextEdit {background:#151515;border:none;outline:none}
+    QTreeWidget::item,QListWidget::item {border-radius:3px;padding:5px 3px}
+    QTreeWidget::item:hover,QListWidget::item:hover {background:#303030}
+    QTreeWidget::item:selected,QListWidget::item:selected {background:#a91b30;color:#ffffff}
+    QLineEdit,QDoubleSpinBox,QSpinBox {border:1px solid #414141;background:#0d0d0d;padding:5px;border-radius:4px;selection-background-color:#a91b30}
+    QLineEdit:focus,QDoubleSpinBox:focus,QSpinBox:focus {border:1px solid #e34a60}
+    QScrollArea {border:none;background:#151515}
+    QScrollBar:vertical {width:10px;background:#151515}
+    QScrollBar:horizontal {height:10px;background:#151515}
+    QScrollBar::handle:vertical,QScrollBar::handle:horizontal {background:#484848;border-radius:4px;min-height:20px;min-width:20px}
+    QScrollBar::handle:hover {background:#777777}
+    QScrollBar::sub-line,QScrollBar::add-line {height:0;width:0}
+    QScrollBar::add-page,QScrollBar::sub-page {background:transparent}
     QTabWidget::pane {border:0}
-    QTabBar::tab {padding:9px 16px;color:#9eabc0;border-bottom:2px solid transparent}
-    QTabBar::tab:selected {border-bottom:2px solid #64ddba;color:#e7fff7;background:#222731}
-    QLabel#title {font-size:25px;font-weight:700;color:#f2f6ff}
-    QLabel#muted {color:#95a3b8;font-size:12px}
-    QLabel#brand {color:#66e8bf;font-weight:700;padding:0 6px;font-size:15px}
-    QLabel#section {color:#a7b6cd;font-weight:600;font-size:12px;padding:9px 0 3px;border-top:1px solid #303846}
-    QStatusBar{background:#12171f;border-top:1px solid #303643;padding:2px 6px}
-    QStatusBar::item{border:0}
+    QTabBar::tab {padding:9px 16px;color:#b8b8b8;border-bottom:2px solid transparent;background:#191919}
+    QTabBar::tab:hover {background:#292929}
+    QTabBar::tab:selected {border-bottom:2px solid #e13a51;color:#ffffff;background:#242424}
+    QLabel#title {font-size:25px;font-weight:700;color:#ffffff}
+    QLabel#muted {color:#b0b0b0;font-size:12px}
+    QLabel#brand {color:#ff7185;font-weight:700;padding:0 6px;font-size:15px}
+    QLabel#section {color:#f0b0ba;font-weight:600;font-size:12px;padding:9px 0 4px;border-top:1px solid #3a3a3a}
+    QStatusBar {background:#0d0d0d;border-top:1px solid #303030;padding:3px 6px}
+    QStatusBar::item {border:0}
     QCheckBox::indicator {width:15px;height:15px}
-    QToolTip {color:white;background:#2b3240;border:1px solid #465163;padding:4px}
+    QToolTip {color:#f2f2f2;background:#222222;border:1px solid #555555;padding:5px}
+    QPlainTextEdit#code {background:#0d0d0d;border:1px solid #383838;padding:10px;font-size:14px;color:#f2f2f2;selection-background-color:#a91b30}
+    QPlainTextEdit#console {background:#0d0d0d;color:#dedede;font-size:12px}
+    QWidget#viewportBar {background:#191919;border-bottom:1px solid #333333}
     )CSS");
 }
 std::optional<Project> hub(QString capture) {
     QDialog d;
     d.setWindowTitle("DovHub");
-    d.resize(860, 505);
+    d.resize(940, 550);
     auto layout = new QVBoxLayout(&d);
     layout->setContentsMargins(26, 22, 26, 24);
     layout->setSpacing(18);
@@ -125,7 +146,7 @@ std::optional<Project> hub(QString capture) {
     bar->addSpacing(10);
     bar->addWidget(label("Build without limits.", "muted"));
     bar->addStretch();
-    bar->addWidget(label("DovEngine   0.2.4", "brand"));
+    bar->addWidget(label("DovEngine   0.2.5", "brand"));
     auto cols = new QHBoxLayout;
     cols->setSpacing(25);
     layout->addLayout(cols, 1);
@@ -217,7 +238,7 @@ std::optional<Project> hub(QString capture) {
     openRow->addWidget(button("Browse…", [&] {
         open(QFileDialog::getOpenFileName(&d, "Open project", {}, "Dov projects (*.dovproject)"));
     }));
-    auto chosen = button("Open project", [&] { open(current()); });
+    auto chosen = button("Open project", [&] { open(current()); }, "primary");
     openRow->addWidget(chosen, 1);
     auto enable = [&](int i) {
         for (auto b : {chosen, rename, duplicate, forget})

@@ -117,7 +117,7 @@ void Editor::inspect() {
             }
         });
         b->setStyleSheet("background:" + rgb.name() +
-                         ";color:" + (rgb.lightnessF() > .49 ? "#121820" : "white"));
+                         ";color:" + (rgb.lightnessF() > .49 ? "#101010" : "white"));
         line->addWidget(b, 1);
     };
     section("TRANSFORM");
@@ -349,7 +349,7 @@ void Editor::inspect() {
             else
                 scene.meshes[id] = {};
             commit();
-        }));
+        }, "primary"));
     }
     layout->addStretch();
     auto uuid = label("ID    " + q(id.substr(0, 8)), "muted");

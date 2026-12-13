@@ -7,7 +7,7 @@ class Colors final : public QSyntaxHighlighter {
     const QRegularExpression pattern{
         R"rx((#[^\n]*|//[^\n]*)|("[^"]*"|'[^']*')|\b(import|class|extends|override|void|public|private|if|else|while|return|pass|true|false|and|or|not|var)\b|\b(Behaviour|Vector3|bool|float|Input|Time|Debug|Math|transform|sky|renderer|light|camera|spin|gameObject)\b|\b([0-9]+(?:\.[0-9]+)?)\b|([A-Za-z_]\w*)(?=\())rx"};
     void highlightBlock(const QString &line) override {
-        const QColor colors[]{"#8494a9", "#ffcf94", "#cdabff", "#67debf", "#f59f90", "#83c6ff"};
+        const QColor colors[]{"#9b9b9b", "#ffcf94", "#d6b7ff", "#8ce1b6", "#ff8c9d", "#8ecbff"};
         auto it = pattern.globalMatch(line);
         while (it.hasNext()) {
             auto m = it.next();
@@ -156,8 +156,6 @@ void Editor::editSource(Id id, std::string file, bool create) {
     box->setObjectName("code");
     box->setLineWrapMode(QPlainTextEdit::NoWrap);
     box->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    box->setStyleSheet("QPlainTextEdit {background:#121721; border:1px solid #293447; padding:10px; "
-                       "font-size:14px; color:#dce7f3;}");
     box->setTabStopDistance(4 * box->fontMetrics().horizontalAdvance(' '));
     layout->addWidget(box, 1);
     auto info = label("", "muted");
@@ -170,7 +168,7 @@ void Editor::editSource(Id id, std::string file, bool create) {
         cursorPos->setText(QString("Ln %1    Col %2").arg(c.blockNumber() + 1).arg(c.positionInBlock() + 1));
     });
     connect(box, &QPlainTextEdit::textChanged, &d, [&] {
-        info->setStyleSheet("color:#a7b6cc");
+        info->setStyleSheet("color:#b0b0b0");
         info->setText("Tab inserts four spaces. Press Ctrl+S to check and save.");
         box->setExtraSelections({});
     });
@@ -178,19 +176,19 @@ void Editor::editSource(Id id, std::string file, bool create) {
     auto check = [&] {
         try {
             auto code = Script::compile(box->toPlainText().toStdString());
-            info->setStyleSheet("color:#73e8bd");
+            info->setStyleSheet("color:#8ce1b6");
             info->setText(
                 QString("Compiled successfully. Public fields    %1").arg(Script::fields(code).size()));
             box->setExtraSelections({});
             return true;
         } catch (const Script::Diagnostic &e) {
-            info->setStyleSheet("color:#ffac98");
+            info->setStyleSheet("color:#ff9aaa");
             info->setText(QString::fromUtf8(e.what()));
             auto block = box->document()->findBlockByNumber(std::max(e.line - 1, 0));
             if (block.isValid()) {
                 QTextEdit::ExtraSelection error;
                 error.cursor = QTextCursor(block);
-                error.format.setBackground(QColor("#572f38"));
+                error.format.setBackground(QColor("#641e2d"));
                 error.format.setProperty(QTextFormat::FullWidthSelection, true);
                 box->setExtraSelections({error});
                 box->setTextCursor(error.cursor);

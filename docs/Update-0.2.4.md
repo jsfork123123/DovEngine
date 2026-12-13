@@ -1,6 +1,6 @@
 # DovEngine 0.2.4 — Smooth Shading Update
 
-Status: source changes submitted for Windows CI. Visual validation on a physical Vulkan GPU is pending.
+Status: Windows compilation and non-graphics tests passed (run 49143912821). Visual validation on a physical Vulkan GPU is separate.
 
 The graphics update comes before the character controller at the user's request. The renderer previously assigned the same geometric normal to every vertex of a triangle and passed it as a flat shader varying, making even smoothly modeled curves look faceted.
 

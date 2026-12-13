@@ -79,7 +79,7 @@ void Viewport::gizmo(QPainter &p) {
 }
 void Viewport::paintEvent(QPaintEvent *) {
     QPainter p(this);
-    p.fillRect(rect(), QColor("#171d26"));
+    p.fillRect(rect(), QColor("#101010"));
     p.setRenderHint(QPainter::Antialiasing);
     handles = false;
     try {
@@ -123,10 +123,10 @@ void Viewport::paintEvent(QPaintEvent *) {
         if (!game && scene.contains(selected))
             gizmo(p);
         if (!game) {
-            p.setBrush(QColor(13, 22, 36, 178));
+            p.setBrush(QColor(13, 13, 13, 200));
             p.setPen(Qt::NoPen);
             p.drawRoundedRect(QRect(8, height() - 36, 427, 30), 6, 6);
-            p.setPen(QColor("#eaf3ff"));
+            p.setPen(QColor("#f2f2f2"));
             p.drawText(16, height() - 15,
                        "RMB + WASD   Fly      Alt + LMB   Orbit      MMB   Pan      F   Focus");
         }

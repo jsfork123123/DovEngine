@@ -28,8 +28,12 @@ Editor::Editor(Project p, bool test) : project(p), scene(p.load()), rhi(renderer
     auto layout = new QVBoxLayout(center);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    auto top = new QHBoxLayout;
-    layout->addLayout(top);
+    auto viewportBar = new QWidget;
+    viewportBar->setObjectName("viewportBar");
+    auto top = new QHBoxLayout(viewportBar);
+    top->setContentsMargins(6, 3, 6, 3);
+    top->setSpacing(5);
+    layout->addWidget(viewportBar);
     tabs = new QTabBar;
     tabs->addTab("Scene");
     tabs->addTab("Game");
@@ -213,7 +217,7 @@ void Editor::toolbar() {
     auto icon = label("");
     icon->setPixmap(logo().pixmap(28, 28));
     tools->addWidget(icon);
-    tools->addWidget(label("DovEngine", "brand"));
+    tools->addWidget(label("DovEngine  0.2.5", "brand"));
     tools->addSeparator();
     auto group = new QActionGroup(this);
     int index = 0;
@@ -248,7 +252,7 @@ void Editor::toolbar() {
     tools->addWidget(playBtn = button("▶   Play", [this] { run(true); }, "primary"));
     tools->addWidget(pauseBtn = button("Pause", [this] { pause(); }));
     tools->addWidget(stepBtn = button("Step", [this] { step(); }));
-    tools->addWidget(stopBtn = button("■   Stop", [this] { run(false); }));
+    tools->addWidget(stopBtn = button("■   Stop", [this] { run(false); }, "stop"));
     spacer();
     tools->addWidget(scriptButton = button("Script", [this] {
                          guard(this, [this] {
@@ -277,6 +281,7 @@ void Editor::panels() {
     search->setPlaceholderText("Search objects");
     row->addWidget(search);
     auto add = new QPushButton("+");
+    add->setObjectName("primary");
     add->setMenu(createMenu);
     add->setToolTip("Create GameObject");
     row->addWidget(add);
@@ -359,6 +364,8 @@ void Editor::panels() {
     auto area = new QVBoxLayout(panel);
     area->setContentsMargins(6, 4, 6, 4);
     console = new QPlainTextEdit;
+    console->setObjectName("console");
+    console->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     console->setReadOnly(true);
     console->setMaximumBlockCount(2000);
     area->addWidget(console);
@@ -398,7 +405,7 @@ void Editor::browse() {
         node->setIcon(0, objectIcon(e.is_directory() ? "Group" : "Cube"));
         if (file.extension() == ".dovscene" || file.extension() == ".dovscript") {
             parent->setExpanded(true);
-            node->setForeground(0, QColor("#70ddbd"));
+            node->setForeground(0, QColor("#ff9aaa"));
         }
     }
     for (QString folder : {"Scenes", "Scripts"})

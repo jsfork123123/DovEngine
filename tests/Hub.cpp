@@ -13,6 +13,11 @@ int main(int argc, char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tmp.path());
     theme();
+    if (app.palette().color(QPalette::Window) != QColor("#151515") ||
+        app.palette().color(QPalette::Highlight) != QColor("#a91b30") ||
+        app.palette().color(QPalette::HighlightedText) != QColor("#ffffff") ||
+        !app.styleSheet().contains("QPushButton#primary") || logo().isNull())
+        return 5;
 
     // Drive real Qt controls, keeping the project and user preferences in a temporary directory.
     auto click = [](QString action, QString base = {}) {

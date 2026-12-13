@@ -1,4 +1,4 @@
-DovEngine 0.2.4 - SMOOTH SHADING UPDATE (IN VERIFICA)
+DovEngine 0.2.5 - BLACK & RED UI (IN VERIFICA)
 Leggi docs/Update-0.2.1.md e docs/Compilazione.md.
 Le istruzioni per la build binaria qui sotto si riferiscono alla precedente 0.2.0.
 

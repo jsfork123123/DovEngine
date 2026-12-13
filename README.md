@@ -1,6 +1,8 @@
-# DovEngine 0.2.4 · Smooth Shading Update
+# DovEngine 0.2.5 · Black & Red UI
 
-**0.2.4 (in verifica):** normali interpolate per primitive curve e normali originali dei modelli importati. Vedi [note grafiche](docs/Update-0.2.4.md).
+**0.2.5 (in verifica):** nuovo tema nero e rosso per DovHub, editor e DovScript. Vedi [UI update](docs/UI-0.2.5.md).
+
+**0.2.4 (build e test non grafici superati):** normali interpolate per primitive curve e normali originali dei modelli importati. Vedi [note grafiche](docs/Update-0.2.4.md).
 
 **0.2.3 (build e test non grafici superati):** componente Collision opzionale, DovPhysics e movimento DovScript bloccato dagli ostacoli. Vedi [guida alle collisioni](docs/Update-0.2.3.md).
 
