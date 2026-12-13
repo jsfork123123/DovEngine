@@ -76,9 +76,9 @@ class Vulkan final : public DovRHI {
     RenderStats stats{};
     std::vector<Instance> packed;
 
-    VkRenderPass pass{};
+    VkRenderPass pass{}, previewPass{};
     VkPipelineLayout layout{};
-    VkPipeline pipeline{};
+    VkPipeline pipeline{}, transparent{};
     VkShaderModule vs{}, fsModule{};
     VkFramebuffer fb{};
     Target color, depth;
@@ -143,7 +143,7 @@ class Vulkan final : public DovRHI {
         ci.imageType = VK_IMAGE_TYPE_2D;
         ci.extent = {w, h, 1};
         ci.mipLevels = ci.arrayLayers = 1;
-        ci.format = z ? zFormat : VK_FORMAT_R8G8B8A8_UNORM;
+        ci.format = z ? zFormat : format;
         ci.samples = VK_SAMPLE_COUNT_1_BIT;
         ci.usage = z ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                      : (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
@@ -168,7 +168,7 @@ class Vulkan final : public DovRHI {
         buffer(download, image.pixels.size(), VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         VkImageView views[]{color.view, depth.view};
         VkFramebufferCreateInfo c{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-        c.renderPass = pass;
+        c.renderPass = previewPass ? previewPass : pass;
         c.attachmentCount = 2;
         c.pAttachments = views;
         c.width = w;
@@ -229,6 +229,10 @@ class Vulkan final : public DovRHI {
         ci.dependencyCount = 1;
         ci.pDependencies = &dep;
         VK_OK(vkCreateRenderPass(dev, &ci, nullptr, &pass));
+        if (surface) {
+            a[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            VK_OK(vkCreateRenderPass(dev, &ci, nullptr, &previewPass));
+        }
     }
     void module(VkShaderModule &shader, std::span<const uint32_t> code) {
         VkShaderModuleCreateInfo m{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -304,7 +308,10 @@ class Vulkan final : public DovRHI {
             {9, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 48},
             {10, 1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Instance, color)},
             {11, 1, VK_FORMAT_R32G32B32_UINT, offsetof(Instance, info)},
-            {12, 1, VK_FORMAT_R32G32_SFLOAT, offsetof(Instance, surface)}};
+            {12, 1, VK_FORMAT_R32G32_SFLOAT, offsetof(Instance, surface)},
+            {13, 1, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Instance, uvTransform)},
+            {14, 1, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Instance, glow)},
+            {15, 1, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Instance, options)}};
         VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
         vi.vertexBindingDescriptionCount = 2;
         vi.pVertexBindingDescriptions = bindings;
@@ -360,6 +367,8 @@ class Vulkan final : public DovRHI {
         pc.pColorBlendState = &bs;
         pc.pDynamicState = &dy;
         VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &pipeline));
+        ds.depthWriteEnable = VK_FALSE;
+        VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &transparent));
     }
 
     template <typename T> void stream(Buffer &b, const std::vector<T> &data) {
@@ -499,6 +508,7 @@ class Vulkan final : public DovRHI {
                 release(g.staging);
             }
             vkDestroyCommandPool(dev, pool, nullptr);
+            vkDestroyPipeline(dev, transparent, nullptr);
             vkDestroyPipeline(dev, pipeline, nullptr);
             vkDestroyPipelineLayout(dev, layout, nullptr);
             closeImages();
@@ -506,6 +516,7 @@ class Vulkan final : public DovRHI {
             vkDestroyDescriptorSetLayout(dev, setLayout, nullptr);
             vkDestroyShaderModule(dev, vs, nullptr);
             vkDestroyShaderModule(dev, fsModule, nullptr);
+            vkDestroyRenderPass(dev, previewPass, nullptr);
             vkDestroyRenderPass(dev, pass, nullptr);
             vkDestroyDevice(dev, nullptr);
         }
@@ -675,20 +686,18 @@ class Vulkan final : public DovRHI {
     bool indexed() const override { return true; }
     RenderStats counters() const override { return stats; }
     const Image &render(const Frame &f, int w, int h) override {
-        if (surface)
-            throw std::logic_error("Readback requested on presentation backend");
-        draw(f, w, h);
+        draw(f, w, h, false);
         return image;
     }
     void present(const Frame &f, int w, int h) override {
         if (!surface)
             throw std::logic_error("Missing surface");
         if (w > 0 && h > 0)
-            draw(f, w, h);
+            draw(f, w, h, true);
     }
 
   private:
-    void draw(const Frame &f, int w, int h) {
+    void draw(const Frame &f, int w, int h, bool display) {
         if (failed)
             throw std::runtime_error("Vulkan submission aborted");
         auto &slot = slots[current];
@@ -710,7 +719,7 @@ class Vulkan final : public DovRHI {
                 ++it;
         }
         uint32_t idx = 0;
-        if (surface) {
+        if (display) {
             if (dirty || w != int(extent.width) || h != int(extent.height)) {
                 if (!rebuild(w, h))
                     return;
@@ -740,19 +749,19 @@ class Vulkan final : public DovRHI {
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         VK_OK(vkBeginCommandBuffer(cmd, &begin));
-        auto fallback = sample({}, cmd);
+        auto fallback = bindMaterial({}, cmd);
         stats.drawCalls = 0;
         for (auto &batch : f.batches) {
             slot.retained.push_back(batch.mesh);
             ensureMesh(batch.mesh, cmd);
-            sample(batch.texture, cmd);
+            bindMaterial(batch.textures, cmd);
         }
         VkClearValue cv[2]{};
         cv[0].color = {{f.clear.x, f.clear.y, f.clear.z, 1}};
         cv[1].depthStencil = {1, 0};
         VkRenderPassBeginInfo passInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-        passInfo.renderPass = pass;
-        passInfo.framebuffer = surface ? backbuffers[idx].fb : fb;
+        passInfo.renderPass = display || !previewPass ? pass : previewPass;
+        passInfo.framebuffer = display ? backbuffers[idx].fb : fb;
         passInfo.renderArea.extent = {uint32_t(w), uint32_t(h)};
         passInfo.clearValueCount = 2;
         passInfo.pClearValues = cv;
@@ -767,10 +776,22 @@ class Vulkan final : public DovRHI {
                                     nullptr);
             vkCmdBindVertexBuffers(cmd, 1, 1, &slot.instances.handle, &offset);
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Mat4), &f.vp);
+            if (!f.vertices.empty()) {
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &fallback, 0,
+                                        nullptr);
+                vkCmdBindVertexBuffers(cmd, 0, 1, &slot.upload.handle, &offset);
+                vkCmdDraw(cmd, uint32_t(f.vertices.size()), 1, 0, 0);
+                ++stats.drawCalls;
+            }
             uint32_t first = 1;
+            bool blending = false;
             for (auto &batch : f.batches) {
+                if (batch.transparent && !blending) {
+                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, transparent);
+                    blending = true;
+                }
                 auto &g = cache.at(batch.mesh.get());
-                auto binding = samples.at(batch.texture).set;
+                auto binding = materials.at(batch.textures).set;
                 vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &binding, 0,
                                         nullptr);
                 vkCmdBindVertexBuffers(cmd, 0, 1, &g.data.handle, &offset);
@@ -780,16 +801,21 @@ class Vulkan final : public DovRHI {
                 first += uint32_t(batch.instances.size());
                 ++stats.drawCalls;
             }
-            if (!f.vertices.empty()) {
-                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &fallback, 0,
-                                        nullptr);
-                vkCmdBindVertexBuffers(cmd, 0, 1, &slot.upload.handle, &offset);
-                vkCmdDraw(cmd, uint32_t(f.vertices.size()), 1, 0, 0);
-                ++stats.drawCalls;
-            }
         }
         vkCmdEndRenderPass(cmd);
-        if (!surface) {
+        if (!display) {
+            if (previewPass) {
+                VkImageMemoryBarrier complete{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+                complete.image = color.image;
+                complete.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+                complete.srcQueueFamilyIndex = complete.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                complete.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                complete.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                complete.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+                complete.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                     VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &complete);
+            }
             VkBufferImageCopy copy{};
             copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
             copy.imageExtent = {uint32_t(w), uint32_t(h), 1};
@@ -807,7 +833,7 @@ class Vulkan final : public DovRHI {
         si.pCommandBuffers = &cmd;
         VkPipelineStageFlags wait =
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-        if (surface) {
+        if (display) {
             si.waitSemaphoreCount = si.signalSemaphoreCount = 1;
             si.pWaitSemaphores = &slot.acquired;
             si.pWaitDstStageMask = &wait;
@@ -815,7 +841,7 @@ class Vulkan final : public DovRHI {
         }
         VK_OK(vkResetFences(dev, 1, &fence));
         VK_OK(vkQueueSubmit(queue, 1, &si, fence));
-        if (surface) {
+        if (display) {
             VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
             present.waitSemaphoreCount = present.swapchainCount = 1;
             present.pWaitSemaphores = &backbuffers[idx].rendered;
@@ -826,12 +852,16 @@ class Vulkan final : public DovRHI {
                 dirty = true;
             else
                 VK_OK(r);
-            current = (current + 1) % 2;
+
         } else {
             VK_OK(vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX));
             std::memcpy(image.pixels.data(), download.mapped, image.pixels.size());
+            if (format == VK_FORMAT_B8G8R8A8_UNORM)
+                for (size_t i = 0; i < image.pixels.size(); i += 4)
+                    std::swap(image.pixels[i], image.pixels[i + 2]);
             ++stats.readbacks;
         }
+        current = (current + 1) % 2;
         ++stats.frames;
         failed = false;
     }

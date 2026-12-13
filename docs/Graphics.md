@@ -19,3 +19,9 @@ Assign a texture to a mesh in a Vulkan project. The Inspector stores the filter 
 The indexed path samples device-local images through combined image/sampler descriptors. The legacy OpenGL and expanded diagnostic stream still use the old atlas. Texture loading and mip creation are synchronous. Large maps need space for decoding, staging and GPU storage. A lower max size reduces GPU storage but the source is still decoded in full.
 
 23 Linux tests passed, including Vulkan sampling, wrapping, linear-light filtering, mip and cache checks. The software Vulkan driver reported 16x and one BC1 upload. A separate 8192 × 8192 RLE TGA smoke test presented seven frames across two swapchains with zero readbacks. Windows x64 cross-build and import checks passed.
+
+## 0.2.8 · Materials
+
+Indexed Vulkan draws sample albedo, tangent-space normal, metalness, roughness, occlusion and emission textures. Color maps use sRGB decoding. Scalar maps use the red channel. UV tiling, offset, alpha cutoff, opacity and double-sided lighting are saved in scenes and .dovmat assets. Transparent batches are sorted by center and do not write depth. Intersecting transparent geometry can still sort incorrectly. The Inspector renders a small offscreen material sphere on edits. Blending still targets the display attachment until the HDR stage.
+
+25 tests passed under Linux software Vulkan with synchronization validation, including a mixed swapchain and preview test, material round trips, alpha masks and image comparisons. Windows x64 cross-build and 14 PE checks passed. Native Windows execution and hardware timings are pending.

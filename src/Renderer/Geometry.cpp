@@ -140,7 +140,7 @@ static std::shared_ptr<const IndexedMesh> indexedMesh(const Mesh &mesh) {
     return meshes[mesh.shape] = data;
 }
 Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect, bool grid, bool indexed) {
-    std::map<std::pair<const IndexedMesh *, TextureKey>, size_t> groups;
+    std::map<std::pair<const IndexedMesh *, MaterialTextures>, size_t> groups;
     std::map<std::string, glm::uvec3> textures;
     Frame f;
     f.vp = cam.vp(world, aspect);
@@ -215,11 +215,31 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
         if (mesh.shape == "Sprite" || mesh.shape == "Triangle")
             material.x = -1;
         if (indexed) {
-            TextureKey key{mesh.texture, mesh.sampling};
-            auto [it, added] = groups.try_emplace(std::make_pair(data.get(), key), f.batches.size());
-            if (added)
-                f.batches.push_back({data, {}, key});
-            f.batches[it->second].instances.push_back({model, mesh.albedo, range, material});
+            MaterialTextures keys{};
+            if (!mesh.texture.empty())
+                keys[0] = {mesh.texture, mesh.sampling};
+            for (unsigned k = 0; k < 5; k++)
+                if (!mesh.maps[k].empty()) {
+                    Assets::texture(mesh.maps[k]);
+                    keys[k + 1] = {mesh.maps[k], mesh.sampling, k == 4};
+                }
+            // Opaque instances can be combined. Transparent objects must keep their depth order.
+            size_t index = f.batches.size();
+            bool transparent = mesh.blend || mesh.opacity < 1;
+            if (transparent) {
+                auto clip = f.vp * model[3];
+                f.batches.push_back({data, {}, keys, true, clip.w > 0 ? clip.z / clip.w : 0});
+            } else {
+                auto [it, added] = groups.try_emplace(std::make_pair(data.get(), keys), index);
+                if (added)
+                    f.batches.push_back({data, {}, keys});
+                index = it->second;
+            }
+            range = {~0u, mesh.maps[0].empty() ? 0u : 1u, mesh.doubleSided ? 1u : 0u};
+            f.batches[index].instances.push_back(
+                {model, mesh.albedo, range, material, glm::vec4(mesh.tiling, mesh.offset),
+                 glm::vec4(mesh.emission, mesh.strength),
+                 glm::vec4(mesh.opacity, mesh.cutoff, mesh.normalScale, transparent ? 1.f : 0.f)});
         } else {
             auto basis = glm::mat3(model);
             auto normals = std::abs(glm::determinant(basis)) > 1.e-20f ? glm::transpose(glm::inverse(basis))
@@ -231,6 +251,11 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
             }
         }
     }
+    std::stable_sort(f.batches.begin(), f.batches.end(), [](auto &a, auto &b) {
+        if (a.transparent != b.transparent)
+            return !a.transparent;
+        return a.depth > b.depth;
+    });
     if (shadows)
         shadowMap(f, sun, casters);
     if (cam.skybox) {

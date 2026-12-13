@@ -24,6 +24,21 @@ Viewport::Viewport(Scene &s) : scene(s) {
         pivot = {};
     }
 }
+QImage Viewport::preview(const Mesh &material) {
+    Scene preview;
+    auto id = preview.create("Preview", "Sphere");
+    preview.meshes[id] = material;
+    preview.meshes[id].shape = "Sphere";
+    auto light = preview.create("Softbox", "Light");
+    preview.at(light).transform.rotation = {-35, -30, 0};
+    preview.lights[light].intensity = 1.6f;
+    Camera camera;
+    camera.background = {.104f, .105f, .116f};
+    camera.skybox = false;
+    auto frame = compose(preview, camera, glm::translate(Mat4(1), Vec3(0, 0, 1.22f)), 1, false, true);
+    auto &im = rhi->render(frame, 156, 156);
+    return QImage(im.pixels.data(), im.width, im.height, QImage::Format_RGBA8888).copy();
+}
 QPointF Viewport::project(Vec3 p) const {
     auto h = vp * glm::vec4(p, 1);
     return {(h.x / h.w + 1) * width() * .5, (1 - h.y / h.w) * height() * .5};

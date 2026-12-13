@@ -9,11 +9,17 @@ layout(location=0) out vec4 outColor;
 layout(std430,binding=0) readonly buffer Atlas { uint pixels[]; };
 
 #ifdef VULKAN
-layout(set=1,binding=0) uniform sampler2D albedoMap;
+layout(set=1,binding=0) uniform sampler2D maps[6];
+layout(location=6) flat in vec4 glow;
+layout(location=7) flat in vec4 options;
 vec3 encodeSRGB(vec3 c){
     return mix(12.92*c,1.055*pow(max(c,vec3(0)),vec3(1./2.4))-.055,greaterThan(c,vec3(.0031308)));
 }
 #endif
+vec3 decodeSRGB(vec3 c){
+    c=max(c,vec3(0));
+    return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),greaterThan(c,vec3(.04045)));
+}
 vec3 fetch3(uint i){
     return uintBitsToFloat(uvec3(pixels[i],pixels[i+1u],pixels[i+2u]));
 }
@@ -35,25 +41,24 @@ float visibility(float nl){
 }
 vec3 unit(vec3 v){return v*inversesqrt(max(dot(v,v),1.e-12));}
 // Cook-Torrance direct light, GGX normal distribution and Schlick approximations.
-vec3 shade(vec3 rgb){
+vec3 shade(vec3 albedo,vec3 n,vec2 rm,float ao){
     vec3 l=fetch3(1u), v=unit(fetch3(4u)-world), h=unit(v+l);
-    vec3 n=unit(normal);
     if(dot(v,n)<0.0)n=-n;
     float nl=max(dot(n,l),0.0),nv=max(dot(n,v),0.001),nh=max(dot(n,h),0.0);
-    float r=clamp(surface.x,0.08,1.0),metal=clamp(surface.y,0.0,1.0);
+    float r=clamp(rm.x,0.08,1.0),metal=clamp(rm.y,0.0,1.0);
     float a2=r*r*r*r;
     float d=nh*nh*(a2-1.0)+1.0;
     float distribution=a2/(3.14159265*d*d);
     float k=(r+1.0)*(r+1.0)*0.125;
     float masking=nv/(nv*(1.0-k)+k)*nl/(nl*(1.0-k)+k);
-    vec3 albedo=pow(max(rgb,vec3(0)),vec3(2.2));
+
     vec3 f0=mix(vec3(.04),albedo,metal);
     vec3 fresnel=f0+(1.0-f0)*pow(clamp(1.0-dot(v,h),0.0,1.0),5.0);
     vec3 spec=distribution*masking*fresnel/max(4.0*nl*nv,0.001);
     vec3 diffuse=(1.0-fresnel)*(1.0-metal)*albedo/3.14159265;
     vec3 ambient=albedo*.18+metal*f0*.08;
-    vec3 radiance=ambient+(diffuse+spec)*fetch3(7u)*nl*visibility(nl)*3.1;
-    return pow(clamp(radiance,0.0,1.0),vec3(1.0/2.2));
+    vec3 radiance=ambient*ao+(diffuse+spec)*fetch3(7u)*nl*visibility(nl)*3.1;
+    return radiance;
 }
 // The sky is evaluated on view directions, independently of camera translation.
 float hash21(vec2 p){
@@ -115,19 +120,47 @@ void main(){
     vec4 texel=vec4(1.0);
 #ifdef VULKAN
     if(info.x==0xffffffffu){
-        texel=texture(albedoMap,uv);
-        texel.rgb=encodeSRGB(texel.rgb);
-        if(texel.a<.5)discard;
+        vec3 n=unit(normal);
+        if(info.z==0u && !gl_FrontFacing)discard;
+        texel=texture(maps[0],uv);
+        if(texel.a<options.y)discard;
+        if(info.y!=0u){
+            vec3 px=dFdx(world),py=dFdy(world);
+            vec2 ux=dFdx(uv),uy=dFdy(uv);
+            float det=ux.x*uy.y-uy.x*ux.y;
+            vec3 t=(px*uy.y-py*ux.y)*sign(det);
+            vec3 b=(py*ux.x-px*uy.x)*sign(det);
+            t=unit(t-n*dot(n,t));
+            vec3 c=cross(n,t);
+            if(abs(det)>1.e-12 && dot(t,t)>.5){
+                vec3 tangent=texture(maps[1],uv).xyz*2.-1.;
+                tangent.xy*=options.z;
+                n=unit(mat3(t,c*sign(dot(c,b)),n)*tangent);
+            }
+        }
+        vec3 base=decodeSRGB(tint)*texel.rgb;
+        vec2 rm=surface*vec2(texture(maps[3],uv).r,texture(maps[2],uv).r);
+        vec3 lit=surface.x<0.?base:shade(base,n,rm,texture(maps[4],uv).r);
+        lit+=decodeSRGB(glow.rgb)*glow.w*texture(maps[5],uv).rgb;
+        outColor=vec4(encodeSRGB(lit),options.w>0.?texel.a*options.x:1.);
+        return;
     }else
 #endif
     if(info.y!=0u){
         uvec2 p=uvec2(clamp(uv,vec2(0),vec2(1))*vec2(info.yz-1u)+0.5);
         texel=unpackUnorm4x8(pixels[info.x+p.y*info.y+p.x]);
-        if(surface.x < -2.5){outColor=texel;return;}
+        if(surface.x < -2.5){if(texel.a<.001)discard;outColor=texel;return;}
         if(texel.a<0.5)discard;
     }
     vec3 rgb=tint*texel.rgb;
-    if(surface.x>=0.0)rgb=shade(rgb);
+    if(surface.x>=0.0){
+        vec3 linear=shade(decodeSRGB(tint)*decodeSRGB(texel.rgb),unit(normal),surface,1.);
+#ifdef VULKAN
+        rgb=encodeSRGB(linear);
+#else
+        rgb=pow(max(linear,vec3(0)),vec3(1./2.2));
+#endif
+    }
     if(surface.x < -1.5){
         rgb=skyColor(unit(world),tint.x,tint.y);
     }

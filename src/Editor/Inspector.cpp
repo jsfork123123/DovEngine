@@ -1,6 +1,16 @@
 #include "Editor.hpp"
 namespace Dov {
+void Editor::updatePreview() {
+    if (!materialBall || playing || !scene.meshes.contains(selection))
+        return;
+    try {
+        materialBall->setPixmap(QPixmap::fromImage(view->preview(scene.meshes.at(selection))));
+    } catch (std::exception &e) {
+        materialBall->setText(QString::fromUtf8(e.what()));
+    }
+}
 void Editor::inspect() {
+    materialBall = nullptr;
     if (auto old = inspector->takeWidget()) {
         for (auto c : old->findChildren<QWidget *>())
             QObject::disconnect(c, nullptr, this, nullptr);
@@ -138,6 +148,14 @@ void Editor::inspect() {
             commit(false);
             populate();
         });
+        if (view->usesVulkan() && !playing) {
+            materialBall = label("");
+            materialBall->setObjectName("MaterialPreview");
+            materialBall->setFixedSize(156, 156);
+            materialBall->setWordWrap(true);
+            layout->addWidget(materialBall, 0, Qt::AlignCenter);
+            updatePreview();
+        }
         color("Albedo", m.albedo);
         if (m.shape != "Sprite" && m.shape != "Triangle") {
             auto rough = row();
@@ -147,8 +165,86 @@ void Editor::inspect() {
             metal->addWidget(label("Metallic", "muted"));
             number(metal, m.metallic, 0, 1, .05);
         }
-        if (!m.texture.empty()) {
-            if (view->usesVulkan()) {
+        if (view->usesVulkan()) {
+            section("PBR MATERIAL");
+            auto field = [&](QString text, float &v, float high) {
+                auto line = row();
+                line->addWidget(label(text, "muted"));
+                number(line, v, 0, high, .05);
+            };
+            color("Emission", m.emission);
+            field("Emission strength", m.strength, 100);
+            field("Normal strength", m.normalScale, 5);
+            field("Opacity", m.opacity, 1);
+            field("Alpha cutoff", m.cutoff, 1);
+            auto toggle = [&](QString text, bool Mesh::*member) {
+                auto box = new QCheckBox(text);
+                box->setChecked(m.*member);
+                layout->addWidget(box);
+                connect(box, &QCheckBox::toggled, this, [this, id, member](bool b) {
+                    scene.meshes.at(id).*member = b;
+                    commit(false);
+                });
+            };
+            toggle("Blend texture alpha", &Mesh::blend);
+            toggle("Double sided", &Mesh::doubleSided);
+            auto uv = [&](QString title, glm::vec2 &v) {
+                auto line = row();
+                line->addWidget(label(title, "muted"));
+                number(line, v.x, -1000, 1000, .1);
+                number(line, v.y, -1000, 1000, .1);
+            };
+            uv("UV tiling", m.tiling);
+            uv("UV offset", m.offset);
+            section("TEXTURE MAPS");
+            QStringList files = QDir(showPath(project.root() / "Assets/Textures"))
+                                    .entryList({"*.png", "*.jpg", "*.jpeg", "*.ppm", "*.bmp", "*.tga"},
+                                               QDir::Files, QDir::Name);
+            QStringList titles{"Albedo", "Normal", "Metallic", "Roughness", "Occlusion", "Emission"};
+            for (int i = 0; i < 6; ++i) {
+                auto line = row();
+                auto combo = new QComboBox;
+                combo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+                combo->setMinimumWidth(75);
+                combo->addItem("None");
+                combo->addItems(files);
+                auto name = q(i == 0 ? m.texture : m.maps[i - 1]);
+                if (!name.isEmpty()) {
+                    if (combo->findText(name) < 0)
+                        combo->addItem(name);
+                    combo->setCurrentText(name);
+                }
+                line->addWidget(label(titles[i], "muted"));
+                line->addWidget(combo, 1);
+                auto assign = [this, id, i](std::string name) {
+                    if (!name.empty())
+                        Assets::texture(name);
+                    auto &mesh = scene.meshes.at(id);
+                    (i == 0 ? mesh.texture : mesh.maps[i - 1]) = name;
+                    if (!name.empty() && i == 5 && mesh.strength == 0)
+                        mesh.strength = 1;
+                    if (!name.empty() && i == 2 && mesh.metallic == 0)
+                        mesh.metallic = 1;
+                    commit();
+                };
+                connect(combo, &QComboBox::activated, this, [this, combo, assign](int j) {
+                    guard(this, [&] { assign(j ? combo->currentText().toStdString() : std::string{}); });
+                });
+                auto add = button("+", [this, assign] {
+                    guard(this, [&] {
+                        auto path = QFileDialog::getOpenFileName(
+                            this, "Import map", {}, "Textures (*.png *.jpg *.jpeg *.tga *.bmp *.ppm)");
+                        if (!path.isEmpty()) {
+                            assign(Assets::importFile(pathOf(path), true));
+                            browse();
+                        }
+                    });
+                });
+                add->setEnabled(!playing);
+                line->addWidget(add);
+            }
+            section("SAMPLING");
+            {
                 auto choice = [&](QString text, QStringList options, int current, auto apply) {
                     auto line = row();
                     line->addWidget(label(text, "muted"));
@@ -177,6 +273,7 @@ void Editor::inspect() {
                     commit(false);
                 });
             }
+        } else if (!m.texture.empty()) {
             auto tex = row();
             auto name = label(q(m.texture), "muted");
             name->setWordWrap(true);

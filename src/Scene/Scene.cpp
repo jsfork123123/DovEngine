@@ -113,6 +113,65 @@ void Scene::tick(float dt) {
         if (enabled(id))
             at(id).transform.rotation += s.degrees * dt;
 }
+static J encodeMesh(const Mesh &m){
+    J j;
+            j = {{"shape", m.shape}, {"albedo", arr(m.albedo)}};
+            if (m.roughness != .68f)
+                j["roughness"] = m.roughness;
+            if (m.metallic != 0)
+                j["metallic"] = m.metallic;
+            auto &sampler=m.sampling;
+            if(sampler!=Sampling{})j["sampling"]={{"filter",sampler.filter},{"wrap",sampler.wrap},
+                {"anisotropy",sampler.anisotropy},{"maxSize",sampler.maxSize},{"compress",sampler.compress}};
+            if (!m.texture.empty())
+                j["texture"] = m.texture;
+
+    if(m.maps!=Mesh{}.maps)j["maps"]=m.maps;
+    if(m.tiling!=glm::vec2(1)||m.offset!=glm::vec2(0))j["uv"]={m.tiling.x,m.tiling.y,m.offset.x,m.offset.y};
+    if(m.strength!=0||m.emission!=Vec3(1)){j["emission"]=arr(m.emission);j["strength"]=m.strength;}
+    if(m.opacity!=1||m.cutoff!=.5f||m.blend||!m.doubleSided||m.normalScale!=1){
+        j["opacity"]=m.opacity;j["cutoff"]=m.cutoff;j["blend"]=m.blend;
+        j["doubleSided"]=m.doubleSided;j["normalScale"]=m.normalScale;
+    }
+    return j;
+}
+static Mesh decodeMesh(const J&m){
+            Mesh out = {m.value("shape","Cube"), vec(m.at("albedo")), m.value("texture", ""),
+                            m.value("roughness", .68f), m.value("metallic", 0.f)};
+            if(m.contains("sampling")){
+                auto &v=m.at("sampling");
+                auto &t=out.sampling;
+                t.filter=std::clamp(v.value("filter",2),0,2);
+                t.wrap=std::clamp(v.value("wrap",0),0,2);
+                t.anisotropy=std::clamp(v.value("anisotropy",1),1,16);
+                t.maxSize=std::clamp(v.value("maxSize",8192),1,8192);
+                t.compress=v.value("compress",false);
+            }
+
+    if(m.contains("maps"))out.maps=m.at("maps").get<std::array<std::string,5>>();
+    if(m.contains("uv")){
+        auto uv=m.at("uv").get<std::array<float,4>>();
+        for(float v:uv)if(!std::isfinite(v))throw std::runtime_error("Invalid UV transform");
+        out.tiling={uv[0],uv[1]};out.offset={uv[2],uv[3]};
+    }
+    if(m.contains("emission"))out.emission=vec(m.at("emission"));
+    out.strength=std::clamp(m.value("strength",0.f),0.f,100.f);
+    out.normalScale=std::clamp(m.value("normalScale",1.f),0.f,5.f);
+    out.opacity=std::clamp(m.value("opacity",1.f),0.f,1.f);
+    out.cutoff=std::clamp(m.value("cutoff",.5f),0.f,1.f);
+    out.blend=m.value("blend",false);
+    out.doubleSided=m.value("doubleSided",true);
+    return out;
+}
+void saveMaterialFile(const fs::path &path,const Mesh &m){
+    auto j=encodeMesh(m);j.erase("shape");j["version"]=1;j["texture"]=m.texture;
+    write(path,j.dump(2));
+}
+Mesh loadMaterialFile(const fs::path &path){
+    auto j=J::parse(read(path));
+    if(j.at("version")!=1)throw std::runtime_error("Unsupported material");
+    return decodeMesh(j);
+}
 std::string Scene::serialize() const {
     J nodes = J::array();
     for (auto &o : objects) {
@@ -128,17 +187,7 @@ std::string Scene::serialize() const {
                {"rotation", arr(t.rotation)},
                {"scale", arr(t.scale)}};
         if (meshes.contains(i)) {
-            auto &m = meshes.at(i);
-            j["mesh"] = {{"shape", m.shape}, {"albedo", arr(m.albedo)}};
-            if (m.roughness != .68f)
-                j["mesh"]["roughness"] = m.roughness;
-            if (m.metallic != 0)
-                j["mesh"]["metallic"] = m.metallic;
-            auto &sampler=m.sampling;
-            if(sampler!=Sampling{})j["mesh"]["sampling"]={{"filter",sampler.filter},{"wrap",sampler.wrap},
-                {"anisotropy",sampler.anisotropy},{"maxSize",sampler.maxSize},{"compress",sampler.compress}};
-            if (!m.texture.empty())
-                j["mesh"]["texture"] = m.texture;
+            j["mesh"]=encodeMesh(meshes.at(i));
         }
         if (cameras.contains(i)) {
             auto &c = cameras.at(i);
@@ -193,18 +242,7 @@ Scene Scene::parse(std::string_view data) {
         s.objects.push_back({id, j.value("parent", ""), j.at("name"), j.value("tag", "Untagged"),
                              j.value("layer", 0), j.value("active", true), t});
         if (j.contains("mesh")) {
-            auto &m = j.at("mesh");
-            s.meshes[id] = {m.at("shape"), vec(m.at("albedo")), m.value("texture", ""),
-                            m.value("roughness", .68f), m.value("metallic", 0.f)};
-            if(m.contains("sampling")){
-                auto &v=m.at("sampling");
-                auto &t=s.meshes[id].sampling;
-                t.filter=std::clamp(v.value("filter",2),0,2);
-                t.wrap=std::clamp(v.value("wrap",0),0,2);
-                t.anisotropy=std::clamp(v.value("anisotropy",1),1,16);
-                t.maxSize=std::clamp(v.value("maxSize",8192),1,8192);
-                t.compress=v.value("compress",false);
-            }
+            s.meshes[id]=decodeMesh(j.at("mesh"));
         }
         if (j.contains("camera")) {
             auto &c = j.at("camera");

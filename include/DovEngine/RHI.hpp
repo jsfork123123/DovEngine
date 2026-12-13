@@ -20,6 +20,7 @@ struct Instance {
     Vec3 color{1};
     glm::uvec3 info{};
     glm::vec2 surface{-10, 0}; // -10 selects the per-vertex stream (grid, sky, diagnostics).
+    glm::vec4 uvTransform{1, 1, 0, 0}, glow{0}, options{1, .5, 1, 0};
 };
 struct TextureKey {
     std::string file;
@@ -27,10 +28,13 @@ struct TextureKey {
     bool srgb = true;
     auto operator<=>(const TextureKey &) const = default;
 };
+using MaterialTextures = std::array<TextureKey, 6>;
 struct Batch {
     std::shared_ptr<const IndexedMesh> mesh;
     std::vector<Instance> instances;
-    TextureKey texture;
+    MaterialTextures textures;
+    bool transparent = false;
+    float depth = 0;
 };
 struct Surface {
     SDL_Window *window{};

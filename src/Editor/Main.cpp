@@ -31,6 +31,15 @@ void Editor::verify(const QString &path) {
         check(scene.meshes.at(selection).shape == "model:peak.obj" &&
                   scene.meshes.at(selection).texture == "stripes.ppm",
               "Import pipeline");
+        if(view->usesVulkan()){
+            check(materialBall&&!materialBall->pixmap().isNull(),"Missing preview");
+            auto prior=materialBall->pixmap().toImage();
+            scene.meshes.at(selection).strength=.8f;
+            commit(false);
+            check(prior!=materialBall->pixmap().toImage(),"Preview ignored emission");
+            scene.meshes.at(selection).strength=0;
+            commit(false);
+        }
         if (pilot) {
             bool checked = false;
             QTimer::singleShot(0, this, [&] {

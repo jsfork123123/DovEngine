@@ -218,7 +218,7 @@ void Editor::toolbar() {
     auto icon = label("");
     icon->setPixmap(logo().pixmap(28, 28));
     tools->addWidget(icon);
-    tools->addWidget(label("DovEngine  0.2.7", "brand"));
+    tools->addWidget(label("DovEngine  0.2.8", "brand"));
     tools->addSeparator();
     auto group = new QActionGroup(this);
     int index = 0;
@@ -428,13 +428,12 @@ void Editor::assetOpen(const fs::path &path) {
     if (path.extension() == ".dovmat") {
         if (!scene.meshes.contains(selection))
             throw std::runtime_error("Select an object with a mesh first");
-        glm::vec2 surface;
-        auto [color, tex] = Assets::material(path, &surface);
-        auto &m = scene.meshes.at(selection);
-        m.roughness = surface.x;
-        m.metallic = surface.y;
-        m.albedo = color;
-        m.texture = tex;
+        auto loaded=loadMaterialFile(path);
+        if(!loaded.texture.empty())Assets::texture(loaded.texture);
+        for(auto &file:loaded.maps)if(!file.empty())Assets::texture(file);
+        auto &m=scene.meshes.at(selection);
+        loaded.shape=m.shape;
+        m=std::move(loaded);
         commit();
         return;
     }
@@ -527,7 +526,7 @@ void Editor::saveMaterial() {
     if (!dest.endsWith(".dovmat"))
         dest += ".dovmat";
     auto m = scene.meshes.at(selection);
-    Assets::material(pathOf(dest), m.albedo, m.texture, m.roughness, m.metallic);
+    saveMaterialFile(pathOf(dest),m);
     log("Material saved");
     browse();
 }
@@ -607,6 +606,7 @@ void Editor::refresh() {
 }
 void Editor::commit(bool rebuild) {
     syncSky();
+    if(!rebuild)updatePreview();
     if (!playing) {
         auto state = scene.serialize();
         if (checkpoint != state) {

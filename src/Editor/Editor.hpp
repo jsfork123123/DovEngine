@@ -41,6 +41,8 @@ class Editor final : public QMainWindow {
     QMenu *createMenu{};
     QPushButton *playBtn{}, *pauseBtn{}, *stopBtn{}, *stepBtn{};
     QLabel *stats{};
+    QPointer<QLabel> materialBall;
+    void updatePreview();
     std::string saved, checkpoint, playSnapshot;
     std::vector<std::string> undoList, redoList;
     Id selection;

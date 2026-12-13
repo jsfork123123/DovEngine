@@ -1,6 +1,7 @@
 #pragma once
 #include "Core.hpp"
 #include <map>
+#include <array>
 #include <optional>
 #include <stdexcept>
 namespace Dov {
@@ -22,7 +23,15 @@ struct Mesh {
     std::string texture;
     float roughness = .68f, metallic = 0;
     Sampling sampling;
+    // Normal, metallic, roughness, ambient occlusion, emission.
+    std::array<std::string,5> maps{};
+    glm::vec2 tiling{1}, offset{0};
+    Vec3 emission{1};
+    float strength=0, opacity=1, cutoff=.5f, normalScale=1;
+    bool doubleSided=true, blend=false;
 };
+void saveMaterialFile(const fs::path&,const Mesh&);
+Mesh loadMaterialFile(const fs::path&);
 struct Collision {
     bool enabled = true;
 };

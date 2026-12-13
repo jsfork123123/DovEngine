@@ -1,4 +1,4 @@
-DovEngine 0.2.7 - Vulkan development build. See docs/Graphics.md.
+DovEngine 0.2.8 - Vulkan development build. See docs/Graphics.md.
 Previous notes follow.
 DovEngine 0.2.5 - BLACK & RED UI (IN VERIFICA)
 Leggi docs/Update-0.2.1.md e docs/Compilazione.md.

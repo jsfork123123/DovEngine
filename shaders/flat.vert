@@ -16,6 +16,11 @@ layout(location=6) in mat4 model;
 layout(location=10) in vec3 instanceTint;
 layout(location=11) in uvec3 instanceTexture;
 layout(location=12) in vec2 instanceMaterial;
+layout(location=13) in vec4 uvTransform;
+layout(location=14) in vec4 instanceGlow;
+layout(location=15) in vec4 instanceOptions;
+layout(location=6) flat out vec4 glow;
+layout(location=7) flat out vec4 options;
 layout(push_constant) uniform View { mat4 vp; };
 #else
 layout(location=0) uniform mat4 vp;
@@ -28,6 +33,9 @@ void main(){
     normal=vertexNormal;
     surface=material;
 #ifdef VULKAN
+    glow=instanceGlow;
+    options=instanceOptions;
+    uv=coord*uvTransform.xy+uvTransform.zw;
     if(instanceMaterial.x > -9.0){
         world=(model*vec4(position,1)).xyz;
         mat3 basis=mat3(model);

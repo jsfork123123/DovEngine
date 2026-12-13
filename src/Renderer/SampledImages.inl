@@ -3,23 +3,29 @@ struct Sampled {
     Target image;
     VkSampler sampler{};
     Buffer staging;
-    VkDescriptorSet set{};
+
     uint64_t revision{}, lastUse{}, created{};
 };
 std::map<TextureKey, Sampled> samples;
+struct MaterialSet {
+    VkDescriptorSet set{};
+    uint64_t lastUse{};
+};
+std::map<MaterialTextures, MaterialSet> materials;
+uint64_t materialRevision{};
 VkDescriptorSetLayout sampledLayout{};
 VkDescriptorPool sampledPool{};
 VkPhysicalDeviceFeatures enabled{};
 VkPhysicalDeviceProperties properties{};
 
 void initImages() {
-    VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+    VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 6,
                                          VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     layoutInfo.bindingCount = 1;
     layoutInfo.pBindings = &binding;
     VK_OK(vkCreateDescriptorSetLayout(dev, &layoutInfo, nullptr, &sampledLayout));
-    VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1024};
+    VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 6144};
     VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     poolInfo.maxSets = 1024;
     poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
@@ -28,20 +34,30 @@ void initImages() {
     VK_OK(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &sampledPool));
 }
 void freeImage(Sampled &s) {
-    if (s.set)
-        vkFreeDescriptorSets(dev, sampledPool, 1, &s.set);
+
     vkDestroySampler(dev, s.sampler, nullptr);
     release(s.image);
     release(s.staging);
     s = {};
 }
 void retireImages() {
+    bool refresh = materialRevision != Assets::revision();
+    if (refresh && !materials.empty())
+        VK_OK(vkQueueWaitIdle(queue));
+    materialRevision = Assets::revision();
+    for (auto it = materials.begin(); it != materials.end();) {
+        if (refresh || it->second.lastUse + 8 < stats.frames) {
+            VK_OK(vkFreeDescriptorSets(dev, sampledPool, 1, &it->second.set));
+            it = materials.erase(it);
+        } else
+            ++it;
+    }
     // The slot from two frames ago is fenced. Never free an image referenced by the other slot.
     for (auto it = samples.begin(); it != samples.end();) {
         auto &s = it->second;
         if (s.staging.handle && s.created + 2 <= stats.frames)
             release(s.staging);
-        if (s.lastUse + 60 < stats.frames) {
+        if (refresh || s.lastUse + 60 < stats.frames) {
             freeImage(s);
             it = samples.erase(it);
         } else
@@ -54,16 +70,11 @@ void closeImages() {
     vkDestroyDescriptorPool(dev, sampledPool, nullptr);
     vkDestroyDescriptorSetLayout(dev, sampledLayout, nullptr);
 }
-VkDescriptorSet sample(const TextureKey &key, VkCommandBuffer cmd) {
+VkDescriptorImageInfo sample(const TextureKey &key, VkCommandBuffer cmd) {
     auto &s = samples[key];
     s.lastUse = stats.frames;
-    if (s.set && s.revision == Assets::revision())
-        return s.set;
-    if (s.set) {
-        // Asset imports and explicit refresh can replace an image with the same filename.
-        VK_OK(vkQueueWaitIdle(queue));
-        freeImage(s);
-    }
+    if (s.sampler)
+        return {s.sampler, s.image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     s.created = s.lastUse = stats.frames;
     s.revision = Assets::revision();
     auto &opt = key.sampling;
@@ -156,18 +167,6 @@ VkDescriptorSet sample(const TextureKey &key, VkCommandBuffer cmd) {
                                                       properties.limits.maxSamplerAnisotropy)
                                            : 1.f;
     VK_OK(vkCreateSampler(dev, &si, nullptr, &s.sampler));
-    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    alloc.descriptorPool = sampledPool;
-    alloc.descriptorSetCount = 1;
-    alloc.pSetLayouts = &sampledLayout;
-    VK_OK(vkAllocateDescriptorSets(dev, &alloc, &s.set));
-    VkDescriptorImageInfo imageInfo{s.sampler, t.view, barrier.newLayout};
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = s.set;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &imageInfo;
-    vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);
     if (!key.file.empty()) {
         ++stats.imageUploads;
         stats.compressedUploads += compressed;
@@ -176,5 +175,30 @@ VkDescriptorSet sample(const TextureKey &key, VkCommandBuffer cmd) {
         stats.anisotropy = si.maxAnisotropy;
     }
     stats.uploadedBytes += total;
+    return {s.sampler, t.view, barrier.newLayout};
+}
+VkDescriptorSet bindMaterial(const MaterialTextures &keys, VkCommandBuffer cmd) {
+    auto &s = materials[keys];
+    s.lastUse = stats.frames;
+    if (s.set) {
+        for (auto &key : keys)
+            samples.at(key).lastUse = stats.frames;
+        return s.set;
+    }
+    VkDescriptorImageInfo infos[6];
+    for (int i = 0; i < 6; ++i)
+        infos[i] = sample(keys[i], cmd);
+    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    alloc.descriptorPool = sampledPool;
+    alloc.descriptorSetCount = 1;
+    alloc.pSetLayouts = &sampledLayout;
+    VK_OK(vkAllocateDescriptorSets(dev, &alloc, &s.set));
+
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = s.set;
+    write.descriptorCount = 6;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = infos;
+    vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);
     return s.set;
 }
