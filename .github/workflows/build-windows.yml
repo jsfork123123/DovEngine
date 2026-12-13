@@ -32,6 +32,26 @@ jobs:
           arch: win64_msvc2022_64
           cache: true
 
+      - name: Prepare vcpkg binary cache
+        id: cache-config
+        shell: pwsh
+        run: |
+          $cache = Join-Path $env:RUNNER_TEMP 'vcpkg-binary-cache'
+          New-Item -ItemType Directory -Force $cache | Out-Null
+          "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" >> $env:GITHUB_ENV
+          "path=$cache" >> $env:GITHUB_OUTPUT
+          "image=$env:ImageVersion" >> $env:GITHUB_OUTPUT
+
+      - name: Restore compiled vcpkg dependencies
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.cache-config.outputs.path }}
+          key: dov-vcpkg-win2022-x64-v1-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'CMakePresets.json') }}-${{ steps.cache-config.outputs.image }}
+          restore-keys: |
+            dov-vcpkg-win2022-x64-v1-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'CMakePresets.json') }}-
+            dov-vcpkg-win2022-x64-v1-
+
       - name: Configure CMake and dependencies
         shell: pwsh
         run: |
@@ -44,6 +64,13 @@ jobs:
           if (-not $env:VCPKG_ROOT) { $env:VCPKG_ROOT = 'C:\vcpkg' }
           cmake --preset windows-x64 "-DQt6_DIR=$env:QT_ROOT_DIR/lib/cmake/Qt6"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Save compiled vcpkg dependencies
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.cache-config.outputs.path }}
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
 
       - name: Compile Release
         shell: pwsh
