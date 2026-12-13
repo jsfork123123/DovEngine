@@ -21,7 +21,24 @@ jobs:
       - name: Install Vulkan SDK
         uses: humbletim/install-vulkan-sdk@v1.2
         with:
-          version: latest
+          version: '1.4.309.0'
+          cache: true
+
+      - name: Verify Vulkan headers and shader compiler
+        shell: pwsh
+        run: |
+          if (-not $env:VULKAN_SDK -or -not (Test-Path $env:VULKAN_SDK)) {
+            throw "Vulkan SDK directory not found: $env:VULKAN_SDK"
+          }
+          $header = Get-ChildItem -LiteralPath $env:VULKAN_SDK -Filter vulkan.h -File -Recurse | Where-Object { $_.Directory.Name -eq 'vulkan' } | Select-Object -First 1
+          $glslc = Get-ChildItem -LiteralPath $env:VULKAN_SDK -Filter glslc.exe -File -Recurse | Select-Object -First 1
+          if (-not $header -or -not $glslc) { throw 'Vulkan SDK is missing vulkan.h or glslc.exe' }
+          $includeDir = $header.Directory.Parent.FullName
+          "DOV_VK_INCLUDE=$includeDir" >> $env:GITHUB_ENV
+          "DOV_GLSLC=$($glslc.FullName)" >> $env:GITHUB_ENV
+          Write-Host "Vulkan headers: $includeDir"
+          & $glslc.FullName --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Download precompiled Qt
         uses: jurplel/install-qt-action@v4
@@ -52,7 +69,7 @@ jobs:
             dov-vcpkg-win2022-x64-v1-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'CMakePresets.json') }}-
             dov-vcpkg-win2022-x64-v1-
 
-      - name: Configure CMake and dependencies
+      - name: Install vcpkg dependencies
         shell: pwsh
         run: |
           $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
@@ -62,7 +79,8 @@ jobs:
           $manifest | ConvertTo-Json -Depth 20 | Set-Content vcpkg.json -Encoding utf8
           $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
           if (-not $env:VCPKG_ROOT) { $env:VCPKG_ROOT = 'C:\vcpkg' }
-          cmake --preset windows-x64 "-DQt6_DIR=$env:QT_ROOT_DIR/lib/cmake/Qt6"
+          "VCPKG_ROOT=$env:VCPKG_ROOT" >> $env:GITHUB_ENV
+          & "$env:VCPKG_ROOT/vcpkg.exe" install --triplet x64-windows "--x-install-root=$PWD/out/windows-x64/vcpkg_installed"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Save compiled vcpkg dependencies
@@ -71,6 +89,12 @@ jobs:
         with:
           path: ${{ steps.cache-config.outputs.path }}
           key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
+      - name: Configure CMake
+        shell: pwsh
+        run: |
+          cmake --preset windows-x64 "-DQt6_DIR=$env:QT_ROOT_DIR/lib/cmake/Qt6" "-DDOV_VK_INCLUDE:PATH=$env:DOV_VK_INCLUDE" "-DGLSLC:FILEPATH=$env:DOV_GLSLC"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compile Release
         shell: pwsh
