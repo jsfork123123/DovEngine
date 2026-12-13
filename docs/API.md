@@ -40,7 +40,7 @@ Conserva gli ID restituiti da create. Le aggiunte o eliminazioni possono invalid
 ## Dal progetto ai pixel
 
 1. Apri un progetto con `Dov::Project::open(path)`, chiama `Dov::Assets::use(project.root() / "Assets")` e poi `project.load()`.
-2. Inizializza il video SDL3. Crea una sola istanza di `Dov::renderer(project.api)` per il thread grafico. Auto tenta Vulkan, poi OpenGL. Vulkan e OpenGL selezionano esplicitamente il backend.
+2. Inizializza il video SDL3. Crea una sola istanza di `Dov::renderer(project.api)` per il thread grafico. Vulkan è il backend supportato e predefinito. Auto è un alias storico di Vulkan senza fallback; OpenGL è disponibile solo come scelta esplicita deprecata.
 3. Controlla che `scene.camera()` abbia un valore. Passa a `Dov::compose` la scena, la camera, la matrice world della camera e il rapporto larghezza/altezza. L’ultimo parametro facoltativo abilita la griglia dell’editor.
 4. Chiama `render(frame, width, height)` sul backend. Il riferimento restituito punta a un’immagine RGBA8 interna, con origine in alto a sinistra. Copia i pixel se ti servono oltre il render successivo. Distruggi il backend prima di SDL_Quit.
 

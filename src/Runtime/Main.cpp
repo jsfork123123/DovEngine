@@ -10,7 +10,7 @@ using namespace Dov;
 static int run(int argc, char **argv) {
     Scene scene = Scene::demo();
     fs::path scripts;
-    std::string api = "Auto";
+    std::string api = "Vulkan";
     int limit = 0;
     for (int i = 1; i < argc; i++) {
         std::string option = argv[i];
@@ -24,7 +24,7 @@ static int run(int argc, char **argv) {
             write(utf8Path(argv[++i]), scene.serialize());
             return 0;
         } else if (option == "--help") {
-            std::cout << "DovRuntime [file.dovscene] [--gl|--vk] [--frames N]\nWASD, Q/E, right mouse, "
+            std::cout << "DovRuntime [file.dovscene] [--vk|--gl (deprecated)] [--frames N]\nWASD, Q/E, right mouse, "
                          "Space, R, Esc\n";
             return 0;
         } else {

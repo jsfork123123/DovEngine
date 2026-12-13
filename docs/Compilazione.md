@@ -4,7 +4,7 @@
 
 ## Per eseguire il pacchetto già compilato
 
-Usa Windows x64, un driver grafico che esponga Vulkan o OpenGL 4.5 e una cartella scrivibile. Estrai l’archivio per intero. Le DLL Qt, SDL3, Assimp, le librerie di supporto e il plugin Qt per Windows sono inclusi nella distribuzione portatile. Gli shader sono incorporati negli eseguibili. L’avvio di DovEditor non richiede Visual Studio, vcpkg, il Vulkan SDK o una connessione Internet.
+Usa Windows x64, un driver grafico che esponga Vulkan (OpenGL 4.5 solo per i progetti legacy) e una cartella scrivibile. Estrai l’archivio per intero. Le DLL Qt, SDL3, Assimp, le librerie di supporto e il plugin Qt per Windows sono inclusi nella distribuzione portatile. Gli shader sono incorporati negli eseguibili. L’avvio di DovEditor non richiede Visual Studio, vcpkg, il Vulkan SDK o una connessione Internet.
 
 L’archivio contiene una build di sviluppo non firmata. Se la finestra non compare, controlla che la cartella platforms contenga qwindows.dll e che nessuna DLL sia stata spostata. Per isolare un errore grafico, prova i due backend da PowerShell.
 
@@ -14,7 +14,7 @@ L’archivio contiene una build di sviluppo non firmata. Se la finestra non comp
 .\DovEditor.exe ".\examples\CoreDemo\CoreDemo.dovproject" --gl
 ```
 
-I primi due comandi terminano dopo dieci fotogrammi. Il terzo apre una finestra interattiva. Se manca Vulkan, l’opzione Auto può usare OpenGL senza richiedere il loader Vulkan all’avvio.
+I primi due comandi terminano dopo dieci fotogrammi. Il terzo apre una finestra interattiva. Se manca Vulkan, l’opzione Auto segnala l'errore senza ripiegare su OpenGL. Il comando --gl è deprecato e rimane disponibile per compatibilità.
 
 ## Sorgenti e Visual Studio
 
@@ -37,7 +37,7 @@ Se hai già una distribuzione Qt 6 per lo stesso compilatore e le altre dipenden
 
 ## Verifica su una macchina di sviluppo Linux
 
-Questo percorso serve a compilare ed eseguire i test del motore. Non genera una distribuzione di gioco Linux. Servono un compilatore C++20, CMake, Ninja, SDL3, Qt Widgets 6.4 o superiore, GLM, Assimp, nlohmann-json, intestazioni Vulkan, glslc, un loader Vulkan e driver grafici OpenGL e Vulkan. Il codice di volk e stb_image è incluso. Le librerie esterne devono esporre i propri file di sviluppo, inclusi i file di configurazione CMake. È possibile indicare il prefisso tramite CMAKE_PREFIX_PATH.
+Questo percorso serve a compilare ed eseguire i test del motore. Non genera una distribuzione di gioco Linux. Servono un compilatore C++20, CMake, Ninja, SDL3, Qt Widgets 6.4 o superiore, GLM, Assimp, nlohmann-json, intestazioni Vulkan, glslc, un loader Vulkan e un driver grafico Vulkan (OpenGL solo per test legacy). Il codice di volk e stb_image è incluso. Le librerie esterne devono esporre i propri file di sviluppo, inclusi i file di configurazione CMake. È possibile indicare il prefisso tramite CMAKE_PREFIX_PATH.
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -53,7 +53,7 @@ QT_QPA_PLATFORM=offscreen SDL_VIDEO_DRIVER=offscreen DOV_VALIDATION=1 \
   ctest --test-dir build -V --output-on-failure
 ```
 
-Il test Vulkan esplicito richiede un dispositivo Vulkan. Il test OpenGL richiede un contesto 4.5 Core. Per limitarsi alle prove indipendenti dalla grafica esegui `ctest --test-dir build -R "core_and_scene|project_lifecycle|import_and_material"`. Per escludere Qt configura con `-DDOV_EDITOR=OFF` e compila il target DovRuntime.
+Il test Vulkan esplicito richiede un dispositivo Vulkan. Il test OpenGL legacy richiede un contesto 4.5 Core. Per escludere tutti i test legacy usa `ctest -LE legacy`. Per limitarsi alle prove indipendenti dalla grafica esegui `ctest --test-dir build -R "core_and_scene|project_lifecycle|import_and_material"`. Per escludere Qt configura con `-DDOV_EDITOR=OFF` e compila il target DovRuntime.
 
 ## Cosa è stato misurato
 

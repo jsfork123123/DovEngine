@@ -246,7 +246,7 @@ std::optional<Project> hub(QString capture) {
     right->addWidget(label("Template", "muted"));
     right->addWidget(templ);
     auto api = new QComboBox;
-    api->addItems({"Auto", "Vulkan", "OpenGL"});
+    api->addItems({"Vulkan"});
     right->addWidget(label("Graphics API", "muted"));
     right->addWidget(api);
     auto profile = new QComboBox;

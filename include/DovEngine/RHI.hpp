@@ -36,7 +36,8 @@ class DovRHI {
 };
 std::unique_ptr<DovRHI> openGL();
 std::unique_ptr<DovRHI> vulkan(bool validation = false);
-std::unique_ptr<DovRHI> renderer(std::string api = "Auto");
+// Vulkan is the supported default. Auto is a legacy alias; OpenGL is deprecated.
+std::unique_ptr<DovRHI> renderer(std::string api = "Vulkan");
 Frame compose(const Scene &, const Camera &, const Mat4 &cameraTransform, float aspect, bool grid = false);
 std::optional<Id> pick(const Scene &, const Mat4 &vp, glm::vec2 ndc);
 } // namespace Dov

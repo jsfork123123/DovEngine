@@ -1,0 +1,16 @@
+# DovEngine 0.2.5 — Gameplay roadmap
+
+Development proceeds in small, independently compiled and tested changes. No feature is considered verified until its relevant tests pass. Windows graphics and input tests also require a compatible interactive machine or graphics runner.
+
+1. Deprecate OpenGL: Vulkan by default, no automatic fallback, explicit legacy support only. New projects use Vulkan. Existing OpenGL project settings remain readable. Windows CI and GPU verification pending at the initial commit.
+2. Implement object collision detection and resolution in-house (DovPhysics), with automated tests.
+3. Build a character controller using the collision system.
+4. Add rigid bodies.
+5. Add configurable box colliders with editor-only red wireframe bounds.
+6. Add gravity, movement script presets and basic gameplay APIs.
+7. Improve shadow filtering; add mouse locking, mouse movement and five mouse buttons (left, right, middle, X1, X2).
+8. Add Windows x64 game export and test standalone output.
+9. Improve rendering quality and verify against representative scenes.
+10. Compile and test each stage before advancing.
+
+Physics must be implemented internally, without Jolt, Bullet or PhysX. Animation authoring is out of scope; future support is limited to importing and playing existing FBX/GLB animations.

@@ -430,15 +430,11 @@ std::unique_ptr<DovRHI> vulkan(bool validation) {
     return v;
 }
 std::unique_ptr<DovRHI> renderer(std::string api) {
-    if (api == "OpenGL")
-        return openGL();
-    try {
-        return vulkan(std::getenv("DOV_VALIDATION") != nullptr);
-    } catch (std::exception &e) {
-        if (api == "Vulkan")
-            throw;
-        log(std::string("Vulkan unavailable: ") + e.what());
+    if (api == "OpenGL") {
+        log("OpenGL is deprecated; use Vulkan for new projects.");
         return openGL();
     }
+    // Auto is a legacy project setting. It now selects Vulkan without fallback.
+    return vulkan(std::getenv("DOV_VALIDATION") != nullptr);
 }
 } // namespace Dov

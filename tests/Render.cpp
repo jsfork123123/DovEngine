@@ -7,8 +7,9 @@ int main(int argc, char **argv) {
     try {
         if (!SDL_Init(SDL_INIT_VIDEO))
             throw std::runtime_error(SDL_GetError());
-        auto r = argc > 1 && std::string(argv[1]) == "vk" ? vulkan(std::getenv("DOV_VALIDATION") != nullptr)
-                                                          : openGL();
+        // Exercise the production backend selector, including the legacy Auto alias.
+        const std::string api = argc > 1 ? argv[1] : "vk";
+        auto r = api == "gl" ? renderer("OpenGL") : api == "auto" ? renderer("Auto") : renderer();
         auto s = Scene::demo();
         auto c = *s.camera();
         s.cameras.at(c).skybox = false;

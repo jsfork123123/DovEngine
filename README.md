@@ -1,5 +1,7 @@
 # DovEngine 0.2.1 · Anteprima sorgenti
 
+**Sviluppo 0.2.5, fase 1:** Vulkan è il backend predefinito; OpenGL è deprecato. Vedi [roadmap 0.2.5](docs/Update-0.2.5.md).
+
 **Aggiornamento non compilato:** ombre indipendenti dal culling della camera, più script per oggetto e nuove API DovScript. Vedi [note di aggiornamento e verifica](docs/Update-0.2.1.md). Gli screenshot, i pacchetti Windows e i risultati storici citati nel resto di questo README si riferiscono alla 0.2.0.
 
 DovEngine è un motore desktop indipendente in C++20. La versione 0.2.0 aggiunge il primo compilatore DovScript con una macchina virtuale, un editor di codice, il controllo del cielo e una scena di volo interattiva.
@@ -67,7 +69,7 @@ DovRuntime apre la demo del cubo e del triangolo se avviato senza parametri. Puo
 .\DovRuntime.exe ".\examples\SkyPilot\Assets\Scenes\Main.dovscene"
 ```
 
-Se la scena ha script abilitati, i comandi sono gestiti dagli script. Nelle scene senza script attivi, WASD, Q, E e il tasto destro controllano la camera, Spazio sospende la rotazione e R ripristina la camera. Esc chiude la finestra. Usa `--gl` o `--vk` per forzare un backend. L’impostazione predefinita tenta Vulkan e, se l’inizializzazione fallisce, tenta OpenGL 4.5. Il runtime è un lettore di scene. La produzione di un gioco autonomo con pacchetto .dovpak rimane prevista nella Fase 7.
+Se la scena ha script abilitati, i comandi sono gestiti dagli script. Nelle scene senza script attivi, WASD, Q, E e il tasto destro controllano la camera, Spazio sospende la rotazione e R ripristina la camera. Esc chiude la finestra. Vulkan è il backend predefinito e supportato. Le vecchie impostazioni Auto selezionano Vulkan senza fallback. OpenGL 4.5 è deprecato e rimane accessibile esplicitamente tramite `--gl` o nei vecchi progetti OpenGL. Il runtime è un lettore di scene. La produzione di un gioco autonomo con pacchetto .dovpak rimane prevista nella Fase 7.
 
 ## Documentazione
 
