@@ -8,7 +8,11 @@
 #include <array>
 namespace Dov {
 class Viewport final : public QWidget {
-    DovRHI &rhi;
+    std::unique_ptr<DovRHI> rhi;
+    QImage overlay;
+    QPaintEngine *paintEngine() const override {
+        return testAttribute(Qt::WA_PaintOnScreen) ? nullptr : QWidget::paintEngine();
+    }
     Mat4 vp{1};
     Vec3 pivot{0, 1.3, 0};
     QSet<int> keys;
@@ -45,7 +49,9 @@ class Viewport final : public QWidget {
     std::function<void(Id)> select;
     std::function<void()> changed;
     std::function<void(QString)> stats;
-    Viewport(DovRHI &api, Scene &scene);
+    explicit Viewport(Scene &scene);
+    void initialize(const std::string &api, bool testing);
+    std::string device() const { return rhi->device(); }
     Script::Keys input() const;
     glm::vec2 takeMouseDelta();
     void resetInput();

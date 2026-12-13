@@ -3,6 +3,7 @@
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <array>
+#include <unordered_map>
 #include <bit>
 #include "Shadows.hpp"
 namespace Dov {
@@ -79,7 +80,67 @@ static bool outside(const Mat4 &m) {
     }
     return mask != 0;
 }
-Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect, bool grid) {
+// Cache in local space. UV seams and discontinuous normals have distinct keys.
+static std::shared_ptr<const IndexedMesh> indexedMesh(const Mesh &mesh) {
+    thread_local uint64_t epoch{};
+    thread_local std::map<std::string, std::shared_ptr<const IndexedMesh>> meshes;
+    if (epoch != Assets::revision()) {
+        meshes.clear();
+        epoch = Assets::revision();
+    }
+    if (auto it = meshes.find(mesh.shape); it != meshes.end())
+        return it->second;
+    auto data = std::make_shared<IndexedMesh>();
+    struct Hash {
+        size_t operator()(const std::array<float, 8> &key) const {
+            size_t h = 0;
+            for (float f : key)
+                h = h * 16777619u ^ std::hash<float>{}(f);
+            return h;
+        }
+    };
+    std::unordered_map<std::array<float, 8>, uint32_t, Hash> lookup;
+    auto &tris = primitive(mesh.shape);
+    auto modelData = mesh.shape.starts_with("model:") ? &Assets::model(mesh.shape.substr(6)) : nullptr;
+    for (size_t index = 0; index < tris.size(); ++index) {
+        auto &t = tris[index];
+        Vec3 n = glm::cross(t[1] - t[0], t[2] - t[0]);
+        if (glm::dot(n, n) < 1.e-20f)
+            continue;
+        auto normal = glm::abs(glm::cross(t[1] - t[0], t[2] - t[0]));
+        for (int j = 0; j < 3; j++) {
+            glm::vec2 uv;
+            if (modelData)
+                uv = modelData->uv[index][j];
+            else if (normal.y > normal.x && normal.y > normal.z)
+                uv = {.5f + t[j].x, .5f + t[j].z};
+            else
+                uv = {.5f + (normal.x > normal.z ? t[j].z : t[j].x), .5f - t[j].y};
+            if (!std::isfinite(uv.x + uv.y))
+                uv = {0, 0};
+            Vec3 localNormal(0);
+            if (modelData)
+                localNormal = modelData->normals[index][j];
+            else if (mesh.shape == "Sphere")
+                localNormal = t[j];
+            else if (mesh.shape == "Capsule") {
+                // The hemispheres meet a cylindrical middle at y = +/- .2.
+                localNormal = t[j] - Vec3(0, glm::clamp(t[j].y, -.2f, .2f), 0);
+            } else if (mesh.shape == "Cylinder" && normal.y < 1.e-6f)
+                localNormal = Vec3(t[j].x, 0, t[j].z);
+            float l2 = glm::dot(localNormal, localNormal);
+            auto unit = std::isfinite(l2) && l2 > 1.e-12f ? localNormal / std::sqrt(l2) : glm::normalize(n);
+            std::array<float, 8> key{t[j].x, t[j].y, t[j].z, unit.x, unit.y, unit.z, uv.x, uv.y};
+            auto [it, added] = lookup.try_emplace(key, uint32_t(data->vertices.size()));
+            if (added)
+                data->vertices.push_back({t[j], Vec3(1), uv, {}, unit});
+            data->indices.push_back(it->second);
+        }
+    }
+    return meshes[mesh.shape] = data;
+}
+Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect, bool grid, bool indexed) {
+    std::unordered_map<const IndexedMesh *, size_t> groups;
     std::map<std::string, glm::uvec3> textures;
     Frame f;
     f.vp = cam.vp(world, aspect);
@@ -143,53 +204,25 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
             }
             range = textures.at(mesh.texture);
         }
-        auto &tris = primitive(mesh.shape);
-        auto modelData = mesh.shape.starts_with("model:") ? &Assets::model(mesh.shape.substr(6)) : nullptr;
-        // Inverse transpose preserves the direction of surface normals under non-uniform scale.
-        const auto basis = glm::mat3(model);
-        const float determinant = glm::determinant(basis);
-        const bool normalMatrixValid = std::isfinite(determinant) && determinant != 0.f;
-        const auto normalMatrix = normalMatrixValid ? glm::transpose(glm::inverse(basis)) : glm::mat3(1);
-        for (size_t index = 0; index < tris.size(); ++index) {
-            auto &t = tris[index];
-            Vec3 p[3];
-            for (int j = 0; j < 3; j++)
-                p[j] = Vec3(model * glm::vec4(t[j], 1));
-            auto n = glm::cross(p[1] - p[0], p[2] - p[0]);
-            if (glm::dot(n, n) < 1.e-20f)
-                continue;
-            glm::vec2 material{mesh.roughness, mesh.metallic};
-            if (mesh.shape == "Sprite" || mesh.shape == "Triangle")
-                material.x = -1;
-            auto normal = glm::abs(glm::cross(t[1] - t[0], t[2] - t[0]));
-            for (int j = 0; j < 3; j++) {
-                glm::vec2 uv;
-                if (modelData)
-                    uv = modelData->uv[index][j];
-                else if (normal.y > normal.x && normal.y > normal.z)
-                    uv = {.5f + t[j].x, .5f + t[j].z};
-                else
-                    uv = {.5f + (normal.x > normal.z ? t[j].z : t[j].x), .5f - t[j].y};
-                if (!std::isfinite(uv.x + uv.y))
-                    uv = {0, 0};
-                Vec3 localNormal(0);
-                if (modelData)
-                    localNormal = modelData->normals[index][j];
-                else if (mesh.shape == "Sphere")
-                    localNormal = t[j];
-                else if (mesh.shape == "Capsule") {
-                    // The hemispheres meet a cylindrical middle at y = +/- .2.
-                    localNormal = t[j] - Vec3(0, glm::clamp(t[j].y, -.2f, .2f), 0);
-                } else if (mesh.shape == "Cylinder" && normal.y < 1.e-6f)
-                    localNormal = Vec3(t[j].x, 0, t[j].z);
-                Vec3 vertexNormal = glm::normalize(n);
-                if (normalMatrixValid) {
-                    Vec3 transformed = normalMatrix * localNormal;
-                    float length2 = glm::dot(transformed, transformed);
-                    if (std::isfinite(length2) && length2 > 1.e-12f)
-                        vertexNormal = transformed / std::sqrt(length2);
-                }
-                f.vertices.push_back({p[j], mesh.albedo, uv, range, vertexNormal, material});
+        auto data = indexedMesh(mesh);
+        if (data->indices.empty())
+            continue;
+        glm::vec2 material{mesh.roughness, mesh.metallic};
+        if (mesh.shape == "Sprite" || mesh.shape == "Triangle")
+            material.x = -1;
+        if (indexed) {
+            auto [it, added] = groups.try_emplace(data.get(), f.batches.size());
+            if (added)
+                f.batches.push_back({data, {}});
+            f.batches[it->second].instances.push_back({model, mesh.albedo, range, material});
+        } else {
+            auto basis = glm::mat3(model);
+            auto normals = std::abs(glm::determinant(basis)) > 1.e-20f ? glm::transpose(glm::inverse(basis))
+                                                                       : glm::mat3(1);
+            for (auto idx : data->indices) {
+                const auto &v = data->vertices[idx];
+                f.vertices.push_back({Vec3(model * glm::vec4(v.position, 1)), mesh.albedo, v.uv, range,
+                                      glm::normalize(normals * v.normal), material});
             }
         }
     }

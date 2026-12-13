@@ -14,6 +14,7 @@
 namespace Dov::Assets {
 namespace {
 thread_local fs::path root;
+thread_local uint64_t epoch{};
 thread_local std::map<std::string, Model> models;
 thread_local std::map<std::string, Texture> images;
 fs::path location(const std::string &name, bool image) {
@@ -100,7 +101,9 @@ Texture decodeTexture(const fs::path &path) {
     return t;
 }
 } // namespace
+uint64_t revision(){return epoch;}
 void use(const fs::path &dir) {
+    ++epoch;
     models.clear();
     images.clear();
     root = fs::absolute(dir);
@@ -140,6 +143,7 @@ std::string importFile(const fs::path &src, bool image) {
         copy();
         models[name] = std::move(value);
     }
+    ++epoch;
     auto meta = dest;
     meta += ".meta";
     if (!fs::exists(meta))

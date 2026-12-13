@@ -30,7 +30,6 @@ class Editor final : public QMainWindow {
     void openScript(Id id, std::string file = {});
     void editSource(Id id, std::string file, bool create = false);
     void attachScript(const Id &id, const std::string &file);
-    std::unique_ptr<DovRHI> rhi;
     Viewport *view{};
     Hierarchy *tree{};
     QLineEdit *search{};

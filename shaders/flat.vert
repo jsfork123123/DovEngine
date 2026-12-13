@@ -12,20 +12,36 @@ layout(location=3) out vec3 world;
 layout(location=4) out vec3 normal;
 layout(location=5) flat out vec2 surface;
 #ifdef VULKAN
+layout(location=6) in mat4 model;
+layout(location=10) in vec3 instanceTint;
+layout(location=11) in uvec3 instanceTexture;
+layout(location=12) in vec2 instanceMaterial;
 layout(push_constant) uniform View { mat4 vp; };
 #else
 layout(location=0) uniform mat4 vp;
 #endif
 void main(){
-    gl_Position = material.x < -1.5 ? vec4(coord,0.9999998,1.0) : vp*vec4(position,1.0);
-#ifdef VULKAN
-    gl_Position.y=-gl_Position.y;
-    gl_Position.z=(gl_Position.z+gl_Position.w)*0.5;
-#endif
     tint=color;
     uv=coord;
     info=rangeInfo;
     world=position;
     normal=vertexNormal;
     surface=material;
+#ifdef VULKAN
+    if(instanceMaterial.x > -9.0){
+        world=(model*vec4(position,1)).xyz;
+        mat3 basis=mat3(model);
+        if(abs(determinant(basis))>1.e-20)
+            normal=normalize(transpose(inverse(basis))*vertexNormal);
+        tint=instanceTint;
+        info=instanceTexture;
+        surface=instanceMaterial;
+    }
+#endif
+    gl_Position=surface.x < -2.5 ? vec4(position.xy,-1.0,1.0) :
+                surface.x < -1.5 ? vec4(coord,0.9999998,1.0) : vp*vec4(world,1.0);
+#ifdef VULKAN
+    gl_Position.y=-gl_Position.y;
+    gl_Position.z=(gl_Position.z+gl_Position.w)*0.5;
+#endif
 }

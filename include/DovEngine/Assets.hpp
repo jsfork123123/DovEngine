@@ -13,6 +13,7 @@ struct Texture {
     int width = 0, height = 0;
     std::vector<uint32_t> rgba;
 };
+uint64_t revision();
 void use(const fs::path &assetsDirectory);
 const Model &model(const std::string &filename);
 const Texture &texture(const std::string &filename);

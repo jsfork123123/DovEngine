@@ -5,7 +5,7 @@
 namespace Dov {
 void shadowMap(Frame &f, Vec3 sun, std::span<const std::array<Vec3, 3>> casters) {
     constexpr int size = 384;
-    if (f.vertices.empty() || f.texels.size() + size * size + 16 > 32 * 1024 * 1024)
+    if ((f.vertices.empty() && f.batches.empty()) || f.texels.size() + size * size + 16 > 32 * 1024 * 1024)
         return;
     Vec3 horizontal = glm::normalize(glm::cross(std::abs(sun.y) < .98f ? Vec3(0, 1, 0) : Vec3(1, 0, 0), sun));
     Vec3 vertical = glm::cross(sun, horizontal);
@@ -19,6 +19,16 @@ void shadowMap(Frame &f, Vec3 sun, std::span<const std::array<Vec3, 3>> casters)
             high = glm::max(high, p);
             count++;
         }
+    for (auto &batch : f.batches)
+        for (auto &instance : batch.instances)
+            if (instance.surface.x >= 0) {
+                for (auto &v : batch.mesh->vertices) {
+                    auto p = basis * Vec3(instance.model * glm::vec4(v.position, 1));
+                    low = glm::min(low, p);
+                    high = glm::max(high, p);
+                    ++count;
+                }
+            }
     if (!count)
         return;
     float extent = std::max({high.x - low.x, high.y - low.y, .01f});

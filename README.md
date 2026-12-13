@@ -1,3 +1,7 @@
+# DovEngine 0.2.6 · Vulkan development build
+
+[Rendering changes and tests](docs/Graphics.md)
+
 # DovEngine 0.2.5 · Black & Red UI
 
 **0.2.5 (in verifica):** nuovo tema nero e rosso per DovHub, editor e DovScript. Vedi [UI update](docs/UI-0.2.5.md).

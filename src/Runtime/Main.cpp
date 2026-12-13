@@ -13,9 +13,14 @@ static int run(int argc, char **argv) {
     fs::path scripts;
     std::string api = "Vulkan";
     int limit = 0;
+    bool forceReadback = false, requirePresent = false;
     for (int i = 1; i < argc; i++) {
         std::string option = argv[i];
-        if (option == "--gl")
+        if (option == "--offscreen")
+            forceReadback = true;
+        else if (option == "--check-swapchain")
+            requirePresent = true;
+        else if (option == "--gl")
             api = "OpenGL";
         else if (option == "--vk")
             api = "Vulkan";
@@ -25,7 +30,8 @@ static int run(int argc, char **argv) {
             write(utf8Path(argv[++i]), scene.serialize());
             return 0;
         } else if (option == "--help") {
-            std::cout << "DovRuntime [file.dovscene] [--vk|--gl (deprecated)] [--frames N]\nWASD, Q/E, right mouse, "
+            std::cout << "DovRuntime [file.dovscene] [--vk|--gl (deprecated)] [--frames N] "
+                         "[--offscreen]\nWASD, Q/E, right mouse, "
                          "Space, R, Esc\n";
             return 0;
         } else {
@@ -49,14 +55,30 @@ static int run(int argc, char **argv) {
     };
     bool scripted = std::any_of(scene.scripts.begin(), scene.scripts.end(), [&](const auto &pair) {
         return scene.enabled(pair.first) && std::any_of(pair.second.begin(), pair.second.end(),
-            [](const ScriptComponent &sc) { return sc.enabled; });
+                                                        [](const ScriptComponent &sc) { return sc.enabled; });
     });
-    auto r = renderer(api);
-    auto title = "DovEngine   /   " + r->device();
-    std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow(title.c_str(), 1024, 640, SDL_WINDOW_RESIZABLE), SDL_DestroyWindow);
-    if (!window)
-        throw std::runtime_error(SDL_GetError());
+    std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(nullptr, SDL_DestroyWindow);
+    std::unique_ptr<DovRHI> r;
+    if (api != "OpenGL" && !forceReadback) {
+        window.reset(SDL_CreateWindow("DovEngine", 1024, 640, SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN));
+        try {
+            if (!window)
+                throw std::runtime_error(SDL_GetError());
+            r = renderer(api, {window.get()});
+        } catch (const std::exception &e) {
+            if (requirePresent)
+                throw;
+            log(std::string("Swapchain unavailable, using CPU presentation: ") + e.what());
+            window.reset();
+        }
+    }
+    if (!r) {
+        r = renderer(api);
+        window.reset(SDL_CreateWindow("DovEngine", 1024, 640, SDL_WINDOW_RESIZABLE));
+        if (!window)
+            throw std::runtime_error(SDL_GetError());
+    }
+    SDL_SetWindowTitle(window.get(), ("DovEngine   /   " + r->device()).c_str());
     SDL_SetWindowMinimumSize(window.get(), 320, 200);
     auto &t = scene.at(*cam).transform;
     auto initial = t;
@@ -96,16 +118,25 @@ static int run(int argc, char **argv) {
             if (k[SDL_SCANCODE_A + i])
                 keys.insert(std::string(1, char('A' + i)));
         for (int i = 0; i < 9; ++i)
-            if (k[SDL_SCANCODE_1 + i]) keys.insert(std::string(1, char('1' + i)));
-        if (k[SDL_SCANCODE_0]) keys.insert("0");
-        if (k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL]) keys.insert("CTRL");
-        if (k[SDL_SCANCODE_LALT] || k[SDL_SCANCODE_RALT]) keys.insert("ALT");
-        if (k[SDL_SCANCODE_TAB]) keys.insert("TAB");
-        if (k[SDL_SCANCODE_BACKSPACE]) keys.insert("BACKSPACE");
+            if (k[SDL_SCANCODE_1 + i])
+                keys.insert(std::string(1, char('1' + i)));
+        if (k[SDL_SCANCODE_0])
+            keys.insert("0");
+        if (k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL])
+            keys.insert("CTRL");
+        if (k[SDL_SCANCODE_LALT] || k[SDL_SCANCODE_RALT])
+            keys.insert("ALT");
+        if (k[SDL_SCANCODE_TAB])
+            keys.insert("TAB");
+        if (k[SDL_SCANCODE_BACKSPACE])
+            keys.insert("BACKSPACE");
         auto buttons = SDL_GetMouseState(nullptr, nullptr);
-        if (buttons & SDL_BUTTON_LMASK) keys.insert("MOUSELEFT");
-        if (buttons & SDL_BUTTON_RMASK) keys.insert("MOUSERIGHT");
-        if (buttons & SDL_BUTTON_MMASK) keys.insert("MOUSEMIDDLE");
+        if (buttons & SDL_BUTTON_LMASK)
+            keys.insert("MOUSELEFT");
+        if (buttons & SDL_BUTTON_RMASK)
+            keys.insert("MOUSERIGHT");
+        if (buttons & SDL_BUTTON_MMASK)
+            keys.insert("MOUSEMIDDLE");
         if (k[SDL_SCANCODE_SPACE])
             keys.insert("SPACE");
         if (k[SDL_SCANCODE_RETURN])
@@ -124,21 +155,40 @@ static int run(int argc, char **argv) {
             Physics::setPosition(scene, *cam, t.position + glm::mat3(t.orientation()) * local * (dt * 4.f));
         if (!paused)
             world.advance(scene, dt, keys, mouseDelta);
-        auto surf = SDL_GetWindowSurface(window.get());
-        if (!surf)
+        int w = 0, h = 0;
+        if (!SDL_GetWindowSizeInPixels(window.get(), &w, &h))
             throw std::runtime_error(SDL_GetError());
-        if (surf->w < 1 || surf->h < 1) {
+        if (w <= 0 || h <= 0 || (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED)) {
             SDL_Delay(50);
             continue;
         }
-        auto frame = compose(scene, scene.cameras.at(*cam), scene.world(*cam), float(surf->w) / surf->h);
-        auto &im = r->render(frame, surf->w, surf->h);
-        if (!SDL_ConvertPixels(im.width, im.height, SDL_PIXELFORMAT_RGBA32, im.pixels.data(), 4 * im.width,
-                               surf->format, surf->pixels, surf->pitch) ||
-            !SDL_UpdateWindowSurface(window.get()))
-            throw std::runtime_error(SDL_GetError());
-        if (limit > 0 && ++count >= limit)
+        auto frame =
+            compose(scene, scene.cameras.at(*cam), scene.world(*cam), float(w) / h, false, r->indexed());
+        if (r->presenting())
+            r->present(frame, w, h);
+        else {
+            auto surf = SDL_GetWindowSurface(window.get());
+            if (!surf)
+                throw std::runtime_error(SDL_GetError());
+            auto &im = r->render(frame, surf->w, surf->h);
+            if (!SDL_ConvertPixels(im.width, im.height, SDL_PIXELFORMAT_RGBA32, im.pixels.data(),
+                                   4 * im.width, surf->format, surf->pixels, surf->pitch) ||
+                !SDL_UpdateWindowSurface(window.get()))
+                throw std::runtime_error(SDL_GetError());
+        }
+        ++count;
+        if (requirePresent && count == 3)
+            SDL_SetWindowSize(window.get(), 640, 400);
+        if (limit > 0 && count >= limit) {
+            auto stats = r->counters();
+            std::cout << "frames=" << stats.frames << " mesh uploads=" << stats.uploads
+                      << " draw calls=" << stats.drawCalls << " bytes uploaded=" << stats.uploadedBytes
+                      << " readbacks=" << stats.readbacks << " swapchains=" << stats.rebuilds << std::endl;
+            if (requirePresent && (!r->presenting() || stats.readbacks || stats.rebuilds < 2 ||
+                                   stats.frames < 4 || !stats.uploads))
+                throw std::runtime_error("Swapchain resize or presentation failed");
             return finish();
+        }
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - now).count();
         if (ms < 16)
             SDL_Delay(Uint32(16 - ms));

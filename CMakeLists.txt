@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(DovEngine VERSION 0.2.5 LANGUAGES C CXX)
+project(DovEngine VERSION 0.2.6 LANGUAGES C CXX)
 if(WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "DovEngine requires Windows x64")
 endif()
@@ -142,4 +142,21 @@ if(DOV_EDITOR AND BUILD_TESTING)
     target_link_libraries(HubTests PRIVATE DovUI)
     add_test(NAME Hub_create_reopen_remove COMMAND HubTests)
     set_tests_properties(Hub_create_reopen_remove PROPERTIES TIMEOUT 20)
+endif()
+
+option(DOV_WSI_TESTS "Exercise native Vulkan swapchains (requires surface support)" OFF)
+if(BUILD_TESTING AND DOV_WSI_TESTS)
+    foreach(sample IN ITEMS CoreDemo SkyPilot BeaconIsland)
+        add_test(NAME Swapchain_${sample} COMMAND DovRuntime
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/${sample}/Assets/Scenes/Main.dovscene"
+            --check-swapchain --frames 10)
+        set_tests_properties(Swapchain_${sample} PROPERTIES TIMEOUT 45
+            FAIL_REGULAR_EXPRESSION "Validation Error;VUID-;Script error")
+    endforeach()
+endif()
+if(BUILD_TESTING)
+    add_executable(InstanceTests tests/Instancing.cpp)
+    target_link_libraries(InstanceTests PRIVATE DovRenderer)
+    add_test(NAME Vulkan_instancing COMMAND InstanceTests)
+    set_tests_properties(Vulkan_instancing PROPERTIES FAIL_REGULAR_EXPRESSION "Validation Error;VUID-;SYNC-HAZARD")
 endif()

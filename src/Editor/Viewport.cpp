@@ -1,11 +1,12 @@
 #include "Viewport.hpp"
 #include <QMouseEvent>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QWheelEvent>
 #include <QPainterPath>
 #include <algorithm>
 namespace Dov {
-Viewport::Viewport(DovRHI &r, Scene &s) : rhi(r), scene(s) {
+Viewport::Viewport(Scene &s) : scene(s) {
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
     setMinimumSize(250, 220);
@@ -77,10 +78,86 @@ void Viewport::gizmo(QPainter &p) {
     p.setBrush(Qt::white);
     p.drawEllipse(center, 4, 4);
 }
+void Viewport::initialize(const std::string &api, bool testing) {
+    if (!testing && api != "OpenGL" && !std::getenv("DOV_OFFSCREEN")) {
+        Surface surface;
+#ifdef Q_OS_WIN
+        if (QGuiApplication::platformName() == "windows")
+            surface.native = winId();
+#elif QT_CONFIG(xcb)
+        if (auto *x = qGuiApp->nativeInterface<QNativeInterface::QX11Application>()) {
+            surface.connection = x->connection();
+            surface.native = winId();
+        }
+#endif
+        if (surface.native) {
+            try {
+                rhi = renderer(api, surface);
+                setAttribute(Qt::WA_NoSystemBackground);
+                setAttribute(Qt::WA_PaintOnScreen);
+                setAttribute(Qt::WA_OpaquePaintEvent);
+                return;
+            } catch (std::exception &e) {
+                log(std::string("Using offscreen viewport: ") + e.what());
+            }
+        }
+    }
+    rhi = renderer(api);
+}
+// Only transfer occupied editor overlay tiles. No scene pixels are copied to the CPU.
+static void addOverlay(Frame &f, const QImage &overlay) {
+    constexpr int tile = 64;
+    int width = overlay.width(), height = overlay.height();
+    for (int y = 0; y < height; y += tile)
+        for (int x = 0; x < width; x += tile) {
+            int w = std::min(tile, width - x), h = std::min(tile, height - y);
+            auto row = [&](int i) {
+                return reinterpret_cast<const uint32_t *>(overlay.constScanLine(y + i)) + x;
+            };
+            bool occupied = false;
+            for (int i = 0; i < h && !occupied; i++)
+                occupied = std::any_of(row(i), row(i) + w, [](uint32_t v) { return v != 0; });
+            if (!occupied)
+                continue;
+            glm::uvec3 range{uint32_t(f.texels.size()), uint32_t(w), uint32_t(h)};
+            if (f.texels.size() + w * h > 32u * 1024 * 1024)
+                throw std::runtime_error("Editor overlay exceeds storage limit");
+            for (int i = 0; i < h; i++)
+                f.texels.insert(f.texels.end(), row(i), row(i) + w);
+            for (int k : {0, 1, 3, 3, 2, 0}) {
+                glm::vec2 uv{float(k & 1), float(k >> 1)};
+                Vec3 pos{2.f * (x + w * uv.x) / width - 1.f, 1.f - 2.f * (y + h * uv.y) / height, 0};
+                f.vertices.push_back({pos, Vec3(1), uv, range, {}, {-3, 0}});
+            }
+        }
+}
 void Viewport::paintEvent(QPaintEvent *) {
-    QPainter p(this);
-    p.fillRect(rect(), QColor("#101010"));
-    p.setRenderHint(QPainter::Antialiasing);
+    if (!rhi || width() < 1 || height() < 1)
+        return;
+    const bool native = rhi->presenting();
+    const auto pixels = native ? size() * devicePixelRatioF() : size();
+    QPainter p;
+    auto painter = [&] {
+        if (p.isActive())
+            return;
+        if (native) {
+            if (overlay.size() != size())
+                overlay = QImage(size(), QImage::Format_RGBA8888);
+            overlay.fill(Qt::transparent);
+            p.begin(&overlay);
+        } else
+            p.begin(this);
+        p.setRenderHint(QPainter::Antialiasing);
+    };
+    auto submit = [&](Frame &f) {
+        if (!native)
+            return;
+        if (p.isActive()) {
+            p.end();
+            addOverlay(f, overlay);
+        }
+        rhi->present(f, pixels.width(), pixels.height());
+    };
     handles = false;
     try {
         Camera cam = camera;
@@ -88,8 +165,12 @@ void Viewport::paintEvent(QPaintEvent *) {
         if (game) {
             auto c = scene.camera();
             if (!c) {
+                painter();
+                p.fillRect(rect(), QColor("#101010"));
                 p.setPen(Qt::white);
                 p.drawText(rect(), Qt::AlignCenter, "No active camera");
+                Frame blank;
+                submit(blank);
                 return;
             }
             cam = scene.cameras.at(*c);
@@ -101,10 +182,16 @@ void Viewport::paintEvent(QPaintEvent *) {
             cam.clouds = active.clouds;
             cam.background = active.background;
         }
-        auto f = compose(scene, cam, transform, float(width()) / height(), !game && grid);
+        auto f = compose(scene, cam, transform, float(width()) / height(), !game && grid,
+                         rhi->indexed() && (game || !wire));
         vp = f.vp;
-        auto &im = rhi.render(f, width(), height());
-        p.drawImage(0, 0, QImage(im.pixels.data(), im.width, im.height, QImage::Format_RGBA8888));
+        auto tris = f.triangles();
+        if (!native || !game)
+            painter();
+        if (!native) {
+            auto &im = rhi->render(f, width(), height());
+            p.drawImage(0, 0, QImage(im.pixels.data(), im.width, im.height, QImage::Format_RGBA8888));
+        }
         if (!game && wire) {
             p.setPen(QPen(QColor(222, 239, 250, 100), .8));
             for (size_t i = grid ? 98 * 6 : 0; i + 2 < f.vertices.size(); i += 3) {
@@ -130,6 +217,7 @@ void Viewport::paintEvent(QPaintEvent *) {
             p.drawText(16, height() - 15,
                        "RMB + WASD   Fly      Alt + LMB   Orbit      MMB   Pan      F   Focus");
         }
+        submit(f);
         frames++;
         if (clock.elapsed() >= 500) {
             fps = int(1000.f * frames / clock.restart());
@@ -141,9 +229,17 @@ void Viewport::paintEvent(QPaintEvent *) {
                       .arg(height())
                       .arg(f.visible)
                       .arg(f.culled)
-                      .arg(f.vertices.size() / 3) +
+                      .arg(tris) +
+                  (rhi->indexed() ? QString("    %1 draws").arg(rhi->counters().drawCalls) : "") +
                   (game ? QString("     %1 fps").arg(fps) : ""));
     } catch (std::exception &e) {
+        if (native) {
+            log(e.what());
+            if (stats)
+                stats(QString::fromUtf8(e.what()));
+            return;
+        }
+        painter();
         p.setPen(QColor("#ffb198"));
         p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, QString::fromUtf8(e.what()));
     }
@@ -280,7 +376,9 @@ void Viewport::resetInput() {
     mouseReady = false;
     mouseButtons = {};
 }
-void Viewport::focusOutEvent(QFocusEvent *) { resetInput(); }
+void Viewport::focusOutEvent(QFocusEvent *) {
+    resetInput();
+}
 void Viewport::leaveEvent(QEvent *e) {
     mouseReady = false;
     QWidget::leaveEvent(e);
@@ -301,14 +399,22 @@ Script::Keys Viewport::input() const {
         if (keys.contains(Qt::Key_A + i))
             result.insert(std::string(1, char('A' + i)));
     for (int i = 0; i < 10; ++i)
-        if (keys.contains(Qt::Key_0 + i)) result.insert(std::string(1, char('0' + i)));
-    if (keys.contains(Qt::Key_Control)) result.insert("CTRL");
-    if (keys.contains(Qt::Key_Alt)) result.insert("ALT");
-    if (keys.contains(Qt::Key_Tab)) result.insert("TAB");
-    if (keys.contains(Qt::Key_Backspace)) result.insert("BACKSPACE");
-    if (mouseButtons.testFlag(Qt::LeftButton)) result.insert("MOUSELEFT");
-    if (mouseButtons.testFlag(Qt::RightButton)) result.insert("MOUSERIGHT");
-    if (mouseButtons.testFlag(Qt::MiddleButton)) result.insert("MOUSEMIDDLE");
+        if (keys.contains(Qt::Key_0 + i))
+            result.insert(std::string(1, char('0' + i)));
+    if (keys.contains(Qt::Key_Control))
+        result.insert("CTRL");
+    if (keys.contains(Qt::Key_Alt))
+        result.insert("ALT");
+    if (keys.contains(Qt::Key_Tab))
+        result.insert("TAB");
+    if (keys.contains(Qt::Key_Backspace))
+        result.insert("BACKSPACE");
+    if (mouseButtons.testFlag(Qt::LeftButton))
+        result.insert("MOUSELEFT");
+    if (mouseButtons.testFlag(Qt::RightButton))
+        result.insert("MOUSERIGHT");
+    if (mouseButtons.testFlag(Qt::MiddleButton))
+        result.insert("MOUSEMIDDLE");
     if (keys.contains(Qt::Key_Space))
         result.insert("SPACE");
     if (keys.contains(Qt::Key_Return) || keys.contains(Qt::Key_Enter))

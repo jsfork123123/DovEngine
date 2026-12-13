@@ -2,6 +2,7 @@
 #include "Scene.hpp"
 #include <memory>
 #include <span>
+struct SDL_Window;
 namespace Dov {
 struct Vertex {
     Vec3 position, color;
@@ -10,7 +11,36 @@ struct Vertex {
     Vec3 normal{};
     glm::vec2 surface{-1, 0};
 };
+struct IndexedMesh {
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+};
+struct Instance {
+    Mat4 model{1};
+    Vec3 color{1};
+    glm::uvec3 info{};
+    glm::vec2 surface{-10, 0}; // -10 selects the per-vertex stream (grid, sky, diagnostics).
+};
+struct Batch {
+    std::shared_ptr<const IndexedMesh> mesh;
+    std::vector<Instance> instances;
+};
+struct Surface {
+    SDL_Window *window{};
+    uintptr_t native{};
+    void *connection{};
+};
+struct RenderStats {
+    uint64_t frames{}, uploads{}, uploadedBytes{}, readbacks{}, rebuilds{}, drawCalls{};
+};
 struct Frame {
+    std::vector<Batch> batches;
+    size_t triangles() const {
+        size_t n = vertices.size();
+        for (auto &batch : batches)
+            n += batch.mesh->indices.size() * batch.instances.size();
+        return n / 3;
+    }
     Mat4 vp{1};
     Vec3 clear{};
     std::vector<Vertex> vertices;
@@ -32,12 +62,17 @@ class DovRHI {
   public:
     virtual ~DovRHI() = default;
     virtual const Image &render(const Frame &, int width, int height) = 0;
+    virtual bool presenting() const { return false; }
+    virtual bool indexed() const { return false; }
+    virtual RenderStats counters() const { return {}; }
+    virtual void present(const Frame &, int, int) { throw std::logic_error("No presentation surface"); }
     virtual std::string device() const = 0;
 };
 std::unique_ptr<DovRHI> openGL();
-std::unique_ptr<DovRHI> vulkan(bool validation = false);
+std::unique_ptr<DovRHI> vulkan(bool validation = false, Surface surface = {});
 // Vulkan is the supported default. Auto is a legacy alias; OpenGL is deprecated.
-std::unique_ptr<DovRHI> renderer(std::string api = "Vulkan");
-Frame compose(const Scene &, const Camera &, const Mat4 &cameraTransform, float aspect, bool grid = false);
+std::unique_ptr<DovRHI> renderer(std::string api = "Vulkan", Surface surface = {});
+Frame compose(const Scene &, const Camera &, const Mat4 &cameraTransform, float aspect, bool grid = false,
+              bool indexed = false);
 std::optional<Id> pick(const Scene &, const Mat4 &vp, glm::vec2 ndc);
 } // namespace Dov

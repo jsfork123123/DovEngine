@@ -110,6 +110,7 @@ void main(){
     if(info.y!=0u){
         uvec2 p=uvec2(clamp(uv,vec2(0),vec2(1))*vec2(info.yz-1u)+0.5);
         texel=unpackUnorm4x8(pixels[info.x+p.y*info.y+p.x]);
+        if(surface.x < -2.5){outColor=texel;return;}
         if(texel.a<0.5)discard;
     }
     vec3 rgb=tint*texel.rgb;

@@ -4,7 +4,7 @@ namespace Dov {
 fs::path Editor::cache() const {
     return project.root() / "Cache" / (project.mainScene().filename().string() + ".autosave");
 }
-Editor::Editor(Project p, bool test) : project(p), scene(p.load()), rhi(renderer(p.api)), testing(test) {
+Editor::Editor(Project p, bool test) : project(p), scene(p.load()), testing(test) {
     Assets::use(project.root() / "Assets");
     setAcceptDrops(true);
     saved = checkpoint = scene.serialize();
@@ -21,7 +21,7 @@ Editor::Editor(Project p, bool test) : project(p), scene(p.load()), rhi(renderer
     resize(1450, 900);
     setWindowTitle(q(p.name) + "   /   DovEngine [*]");
     setWindowModified(saved != checkpoint);
-    view = new Viewport(*rhi, scene);
+    view = new Viewport(scene);
     view->select = [this](Id id) { choose(id); };
     view->changed = [this] { commit(); };
     auto center = new QWidget;
@@ -77,9 +77,10 @@ Editor::Editor(Project p, bool test) : project(p), scene(p.load()), rhi(renderer
     });
     layout->addWidget(view, 1);
     setCentralWidget(center);
+    view->initialize(p.api,testing);
     toolbar();
     panels();
-    auto device = label(q(rhi->device()), "muted");
+    auto device = label(q(view->device()), "muted");
     device->setToolTip(device->text());
     device->setText(device->fontMetrics().elidedText(device->text(), Qt::ElideRight, 380));
     statusBar()->addWidget(device);
@@ -103,7 +104,7 @@ Editor::Editor(Project p, bool test) : project(p), scene(p.load()), rhi(renderer
                 Qt::QueuedConnection);
     });
     log("Opened " + project.name);
-    log(rhi->device());
+    log(view->device());
     for (auto &o : scene.objects)
         if (scene.meshes.contains(o.id) && o.parent.empty()) {
             selection = o.id;
@@ -217,7 +218,7 @@ void Editor::toolbar() {
     auto icon = label("");
     icon->setPixmap(logo().pixmap(28, 28));
     tools->addWidget(icon);
-    tools->addWidget(label("DovEngine  0.2.5", "brand"));
+    tools->addWidget(label("DovEngine  0.2.6", "brand"));
     tools->addSeparator();
     auto group = new QActionGroup(this);
     int index = 0;
