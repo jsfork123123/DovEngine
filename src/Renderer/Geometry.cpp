@@ -139,16 +139,34 @@ static std::shared_ptr<const IndexedMesh> indexedMesh(const Mesh &mesh) {
     }
     return meshes[mesh.shape] = data;
 }
-Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect, bool grid, bool indexed) {
+Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect, bool grid, bool indexed,
+              const Graphics &graphics, int debug) {
     std::map<std::pair<const IndexedMesh *, MaterialTextures>, size_t> groups;
     std::map<std::string, glm::uvec3> textures;
     Frame f;
+    auto shadowCfg = s.shadows;
+    f.scale = graphics.scale;
+    f.vsync = graphics.vsync;
     f.post = s.post;
+    if (graphics.overrideScene) {
+        f.post.hdr = graphics.hdr;
+        f.post.exposure = graphics.exposure;
+        f.post.bloom = graphics.bloom;
+        f.post.ssao = graphics.ao;
+        f.post.ssr = graphics.reflections;
+        shadowCfg.resolution = graphics.shadowSize;
+        shadowCfg.distance = graphics.shadowDistance;
+    }
     for (auto &o : s.objects)
         if (s.volumes.contains(o.id) && s.enabled(o.id)) {
             f.post = s.volumes.at(o.id);
             f.post.aa = s.post.aa;
         }
+    if (!graphics.post)
+        f.post = PostSettings{};
+    f.post.aa = graphics.overrideScene ? graphics.aa : s.post.aa;
+    if (debug)
+        f.post = PostSettings{};
     auto proj = cam.projection(aspect);
     f.projection = {cam.nearPlane, cam.farPlane, 1.f / proj[0][0], 1.f / proj[1][1]};
     f.ortho = cam.orthographic;
@@ -214,14 +232,16 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
     scalar(cam.hour);
     if (indexed && !s.environment.empty() && s.environmentPower > 0) {
         Assets::texture(s.environment);
-        f.background[6] = {s.environment, Sampling{2, 0}};
+        f.background[6] = {s.environment,
+                           Sampling{2, 0, 1, graphics.overrideScene ? graphics.textureSize : 8192}};
     }
-    f.shadowSize = s.shadows.resolution;
+    f.texels.push_back(debug);
+    f.shadowSize = shadowCfg.resolution;
     if (indexed)
         for (size_t i = 0; i < lights.size(); ++i) {
             auto &[transform, l] = lights[i];
             if (l.shadows)
-                addShadows(f, cam, world, s.shadows, l, transform, i);
+                addShadows(f, cam, world, shadowCfg, l, transform, i);
         }
     decltype(groups) casterGroups;
     if (grid) {
@@ -244,6 +264,11 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
         if (!s.meshes.contains(o.id) || !s.enabled(o.id))
             continue;
         auto &mesh = s.meshes.at(o.id);
+        auto sampling = mesh.sampling;
+        if (graphics.overrideScene) {
+            sampling.maxSize = std::min(sampling.maxSize, graphics.textureSize);
+            sampling.anisotropy = graphics.anisotropy;
+        }
         auto model = s.world(o.id);
         if (shadows && mesh.shape != "Sprite" && mesh.shape != "Triangle") {
             for (const auto &tri : primitive(mesh.shape)) {
@@ -259,7 +284,7 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
             if (!data->indices.empty()) {
                 MaterialTextures keys{};
                 if (!mesh.texture.empty())
-                    keys[0] = {mesh.texture, mesh.sampling};
+                    keys[0] = {mesh.texture, sampling};
                 auto [it, added] =
                     casterGroups.try_emplace(std::make_pair(data.get(), keys), f.casters.size());
                 if (added)
@@ -303,11 +328,11 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
             MaterialTextures keys{};
             keys[6] = f.background[6];
             if (!mesh.texture.empty())
-                keys[0] = {mesh.texture, mesh.sampling};
+                keys[0] = {mesh.texture, sampling};
             for (unsigned k = 0; k < 5; k++)
                 if (!mesh.maps[k].empty()) {
                     Assets::texture(mesh.maps[k]);
-                    keys[k + 1] = {mesh.maps[k], mesh.sampling, k == 4};
+                    keys[k + 1] = {mesh.maps[k], sampling, k == 4};
                 }
             // Opaque instances can be combined. Transparent objects must keep their depth order.
             size_t index = f.batches.size();
@@ -345,7 +370,11 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
     });
     if (shadows)
         shadowMap(f, sun, casters);
-    if (cam.skybox) {
+    if (debug == 3) {
+        f.batches.clear();
+        f.vertices.clear();
+    }
+    if (cam.skybox || debug == 3) {
         // Infinite background. A perspective ray field also gives orthographic scenes a horizon.
         float slope = cam.orthographic ? .66f : std::tan(glm::radians(cam.fov) * .5f);
         Vec3 right = glm::normalize(Vec3(world[0])), up = glm::normalize(Vec3(world[1])),

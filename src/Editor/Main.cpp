@@ -19,6 +19,22 @@ void Editor::verify(const QString &path) {
     bool pilot = scene.scripts.contains(selection) && !scene.scripts.at(selection).empty() &&
                  scene.scripts.at(selection).front().file == "Pilot.dovscript";
     check(!stats->text().isEmpty(), "Viewport did not draw");
+    if(view->usesVulkan()){
+        bool changed=false;
+        QTimer::singleShot(0,this,[&]{
+            if(auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())){
+                if(auto list=dialog->findChild<QComboBox*>("GraphicsPreset")){
+                    list->setCurrentIndex(2);
+                    list->activated(2);
+                    auto boxes=dialog->findChildren<QDoubleSpinBox*>();
+                    changed=list->count()==5 && !boxes.empty() && boxes.front()->value()==1920;
+                }
+                dialog->reject();
+            }
+        });
+        graphicsSettings();
+        check(changed,"Graphics preset UI");
+    }
     auto fixtureDir = project.root().parent_path().parent_path() / "tests/fixtures";
     if (fs::is_regular_file(fixtureDir / "peak.obj")) {
         QTemporaryDir tmp;

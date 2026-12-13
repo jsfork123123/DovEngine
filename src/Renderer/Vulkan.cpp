@@ -41,7 +41,12 @@ class Vulkan final : public DovRHI {
     VkQueue queue{};
     uint32_t family{};
     VkCommandPool pool{};
+    bool requestVsync = true;
+    uint32_t timestampBits{};
+    std::map<VkDeviceMemory, VkDeviceSize> localAllocations;
     struct Slot {
+        VkQueryPool queries{};
+        bool timed = false;
         struct Screen {
             Target color, depth, multi;
             Buffer previous;
@@ -103,17 +108,25 @@ class Vulkan final : public DovRHI {
     Image image;
     std::string info;
     VkFormat zFormat = VK_FORMAT_D32_SFLOAT;
+    void freeAllocation(VkDeviceMemory memory) {
+        auto it = localAllocations.find(memory);
+        if (it != localAllocations.end()) {
+            stats.localBytes -= it->second;
+            localAllocations.erase(it);
+        }
+        vkFreeMemory(dev, memory, nullptr);
+    }
     void release(Buffer &b) {
         if (b.mapped)
             vkUnmapMemory(dev, b.memory);
         vkDestroyBuffer(dev, b.handle, nullptr);
-        vkFreeMemory(dev, b.memory, nullptr);
+        freeAllocation(b.memory);
         b = {};
     }
     void release(Target &t) {
         vkDestroyImageView(dev, t.view, nullptr);
         vkDestroyImage(dev, t.image, nullptr);
-        vkFreeMemory(dev, t.memory, nullptr);
+        freeAllocation(t.memory);
         t = {};
     }
     void clearTargets() {
@@ -132,6 +145,10 @@ class Vulkan final : public DovRHI {
                 a.allocationSize = req.size;
                 a.memoryTypeIndex = i;
                 VK_OK(vkAllocateMemory(dev, &a, nullptr, &memory));
+                if (props.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
+                    localAllocations[memory] = req.size;
+                    stats.localBytes += req.size;
+                }
                 return;
             }
         }
@@ -483,6 +500,18 @@ class Vulkan final : public DovRHI {
         ci.compositeAlpha =
             VkCompositeAlphaFlagBitsKHR(caps.supportedCompositeAlpha & (0u - caps.supportedCompositeAlpha));
         ci.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+        if (!requestVsync) {
+            uint32_t count = 0;
+            VK_OK(vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &count, nullptr));
+            std::vector<VkPresentModeKHR> modes(count);
+            VK_OK(vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &count, modes.data()));
+            for (auto mode : {VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR})
+                if (std::find(modes.begin(), modes.end(), mode) != modes.end()) {
+                    ci.presentMode = mode;
+                    break;
+                }
+        }
+        stats.vsync = ci.presentMode == VK_PRESENT_MODE_FIFO_KHR;
         ci.clipped = VK_TRUE;
         auto r = vkCreateSwapchainKHR(dev, &ci, nullptr, &swapchain);
         if (r == VK_ERROR_OUT_OF_DATE_KHR)
@@ -529,6 +558,7 @@ class Vulkan final : public DovRHI {
             clearSwapchain();
             closeComposition();
             for (auto &slot : slots) {
+                vkDestroyQueryPool(dev, slot.queries, nullptr);
                 freeShadow(slot);
                 release(slot.upload);
                 release(slot.instances);
@@ -657,6 +687,7 @@ class Vulkan final : public DovRHI {
                     best = rank;
                     gpu = g;
                     family = i;
+                    timestampBits = families[i].timestampValidBits;
                     info = std::string("Vulkan / ") + props.deviceName;
                 }
         }
@@ -708,6 +739,13 @@ class Vulkan final : public DovRHI {
         f.flags = VK_FENCE_CREATE_SIGNALED_BIT;
         VkSemaphoreCreateInfo sem{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         for (auto &slot : slots) {
+            if (timestampBits) {
+                VkQueryPoolCreateInfo queries{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+                queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
+                queries.queryCount = 2;
+                if (vkCreateQueryPool(dev, &queries, nullptr, &slot.queries) != VK_SUCCESS)
+                    slot.queries = {};
+            }
             VK_OK(vkAllocateCommandBuffers(dev, &a, &slot.cmd));
             VK_OK(vkCreateFence(dev, &f, nullptr, &slot.fence));
             if (surface)
@@ -741,6 +779,19 @@ class Vulkan final : public DovRHI {
         auto cmd = slot.cmd;
         auto fence = slot.fence;
         VK_OK(vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX));
+        if (slot.timed) {
+            uint64_t ticks[2]{};
+            if (vkGetQueryPoolResults(dev, slot.queries, 0, 2, sizeof(ticks), ticks, sizeof(uint64_t),
+                                      VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+                uint64_t mask = UINT64_MAX >> (64 - timestampBits);
+                stats.gpuMs =
+                    double((ticks[1] - ticks[0]) & mask) * properties.limits.timestampPeriod * 1.e-6;
+            }
+        }
+        if (display && requestVsync != f.vsync) {
+            requestVsync = f.vsync;
+            dirty = true;
+        }
         for (auto &ref : slot.retained) {
             auto &g = cache.at(ref.get());
             if (g.staging.handle)
@@ -785,11 +836,17 @@ class Vulkan final : public DovRHI {
             packed.insert(packed.end(), batch.instances.begin(), batch.instances.end());
         shadowTargets(slot, f);
         stats.aa = resolveAA(f.post.aa);
-        bool process = f.post.hdr || stats.aa != 0 || f.post.effects();
+        auto scaled = [&](int dim) {
+            return std::clamp(uint32_t(std::round(dim * std::clamp(f.scale, .25f, 2.f))), 1u,
+                              std::min(8192u, properties.limits.maxImageDimension2D));
+        };
+        stats.renderWidth = scaled(w);
+        stats.renderHeight = scaled(h);
+        bool process = f.post.hdr || stats.aa != 0 || f.post.effects() || f.scale != 1;
         auto &hdr = variants[std::max(stats.aa, 1)];
         stats.hdr = f.post.hdr && sceneFormat == VK_FORMAT_R16G16B16A16_SFLOAT;
         if (process)
-            screenTargets(slot, w, h);
+            screenTargets(slot, stats.renderWidth, stats.renderHeight);
         else if (slot.screen.fb)
             releaseScreen(slot);
         auto &history = lastVP[display ? 1 : 0];
@@ -804,6 +861,10 @@ class Vulkan final : public DovRHI {
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         VK_OK(vkBeginCommandBuffer(cmd, &begin));
+        if (slot.queries) {
+            vkCmdResetQueryPool(cmd, slot.queries, 0, 2);
+            vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, slot.queries, 0);
+        }
         auto fallback = bindMaterial(f.background, cmd);
         stats.drawCalls = 0;
         for (auto &batch : f.batches) {
@@ -822,6 +883,7 @@ class Vulkan final : public DovRHI {
         passInfo.clearValueCount = 2;
         passInfo.pClearValues = cv;
         auto output = passInfo;
+        passInfo.renderArea.extent = {stats.renderWidth, stats.renderHeight};
         if (process) {
             passInfo.renderPass = hdr.pass;
             passInfo.framebuffer = slot.screen.fb;
@@ -832,7 +894,7 @@ class Vulkan final : public DovRHI {
         }
         vkCmdBeginRenderPass(cmd, &passInfo, VK_SUBPASS_CONTENTS_INLINE);
         if (!f.vertices.empty() || !f.batches.empty()) {
-            VkViewport vp{0, 0, float(w), float(h), 0, 1};
+            VkViewport vp{0, 0, float(stats.renderWidth), float(stats.renderHeight), 0, 1};
             vkCmdSetViewport(cmd, 0, 1, &vp);
             vkCmdSetScissor(cmd, 0, 1, &passInfo.renderArea);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, process ? hdr.opaque : pipeline);
@@ -895,6 +957,8 @@ class Vulkan final : public DovRHI {
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1,
                                  &barrier, 0, nullptr, 0, nullptr);
         }
+        if (slot.queries)
+            vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, slot.queries, 1);
         VK_OK(vkEndCommandBuffer(cmd));
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         si.commandBufferCount = 1;
@@ -909,6 +973,7 @@ class Vulkan final : public DovRHI {
         }
         VK_OK(vkResetFences(dev, 1, &fence));
         VK_OK(vkQueueSubmit(queue, 1, &si, fence));
+        slot.timed = slot.queries != VK_NULL_HANDLE;
         if (display) {
             VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
             present.waitSemaphoreCount = present.swapchainCount = 1;

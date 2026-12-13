@@ -197,8 +197,9 @@ void Viewport::paintEvent(QPaintEvent *) {
             cam.clouds = active.clouds;
             cam.background = active.background;
         }
+        QElapsedTimer cpu;cpu.start();
         auto f = compose(scene, cam, transform, float(width()) / height(), !game && grid,
-                         rhi->indexed() && (game || !wire));
+                         rhi->indexed() && (game || !wire),graphics,game||wire?0:debugMode);
         vp = f.vp;
         auto tris = f.triangles();
         if (!native || !game)
@@ -238,15 +239,14 @@ void Viewport::paintEvent(QPaintEvent *) {
             fps = int(1000.f * frames / clock.restart());
             frames = 0;
         }
-        if (stats)
-            stats(QString("%1 × %2     %3 visible     %4 culled     %5 tris")
-                      .arg(width())
-                      .arg(height())
-                      .arg(f.visible)
-                      .arg(f.culled)
-                      .arg(tris) +
-                  (rhi->indexed() ? QString("    %1 draws").arg(rhi->counters().drawCalls) : "") +
-                  (game ? QString("     %1 fps").arg(fps) : ""));
+        if(stats){
+            auto info=rhi->counters();
+            QString msg=QString("%1 fps   %2 tris   %3 draws   %4 culled   CPU %5 ms")
+                    .arg(fps).arg(tris).arg(info.drawCalls).arg(f.culled).arg(cpu.nsecsElapsed()/1.e6,0,'f',1);
+            if(info.gpuMs>=0)msg+=QString("   GPU %1 ms").arg(info.gpuMs,0,'f',1);
+            if(info.localBytes)msg+=QString("   %1 MiB allocated").arg(info.localBytes>>20);
+            stats(msg);
+        }
     } catch (std::exception &e) {
         if (native) {
             log(e.what());

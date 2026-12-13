@@ -71,3 +71,13 @@ Camera Inspector controls wind, haze, distance and height fog and optional sun s
 DovScript supports sky.wind, sky.haze, sky.fog, sky.heightFog, sky.fogBase, sky.falloff and sky.syncSun alongside sky.hour and sky.clouds. Set fog and heightFog to zero to disable them.
 
 29 tests passed on Linux software Vulkan with synchronization validation, including a known 4.0 radiance input, cloud displacement, haze, synchronized day and night, both fog models, scene round trips and DovScript. Windows x64 cross-build and import checks passed.
+
+## 0.2.15 · Project settings and statistics
+
+Open Window → Graphics Settings. Low, Medium, High and Ultra supply editable values. Edits switch to Custom. Save writes Assets/Graphics.json. Ship it with the Assets tree. The game window uses the initial output dimensions. Both the Game tab and game use the render scale, AA and post-processing overrides. A volume overrides project effect defaults. AA and the master post switch stay project-wide. Without a settings file, existing scenes retain their authored quality. VSync off prefers immediate, then mailbox, with FIFO fallback.
+
+Scene view offers Lit, Unlit, Normals and the first shadow layer. Wire uses the expanded diagnostic stream. Window → Lighting opens the selected light or camera in the Inspector. The status bar reports FPS, triangles, draws, culled objects, CPU render submission time including waits, GPU timestamp intervals when available and device-local bytes explicitly allocated by the renderer. The latter excludes the swapchain and driver overhead. Timestamp results trail by two frame slots.
+
+30 tests passed including Qt preset selection, settings round trips, fallback on invalid JSON, render scaling and debug images. A separate 12-frame swapchain run on all three example projects verified an 800 × 480 custom window rendered at 600 × 360 with FXAA and zero readbacks. Linux software Vulkan synchronization validation, Windows x64 cross-build and import checks passed.
+
+Run python tests/Benchmark.py path/to/DovRuntime --frames 180 for a copy-only sample benchmark. Install psutil for process CPU and sampled resident memory. NVIDIA utilization is optional and device-wide for GPU 0. This environment has no physical GPU. The Vulkan timestamps here measure software rendering.

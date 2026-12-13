@@ -13,6 +13,7 @@ static int run(int argc, char **argv) {
     fs::path scripts;
     std::string api = "Vulkan";
     int limit = 0;
+    Graphics graphics;
     bool forceReadback = false, requirePresent = false;
     for (int i = 1; i < argc; i++) {
         std::string option = argv[i];
@@ -40,6 +41,7 @@ static int run(int argc, char **argv) {
             while (dir.has_parent_path() && dir != dir.parent_path() && dir.filename() != "Assets")
                 dir = dir.parent_path();
             Assets::use(dir);
+            graphics = Graphics::load(dir);
             scripts = dir / "Scripts";
             scene = Scene::parse(read(file));
         }
@@ -60,7 +62,8 @@ static int run(int argc, char **argv) {
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(nullptr, SDL_DestroyWindow);
     std::unique_ptr<DovRHI> r;
     if (api != "OpenGL" && !forceReadback) {
-        window.reset(SDL_CreateWindow("DovEngine", 1024, 640, SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN));
+        window.reset(SDL_CreateWindow("DovEngine", graphics.width, graphics.height,
+                                      SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN));
         try {
             if (!window)
                 throw std::runtime_error(SDL_GetError());
@@ -74,7 +77,7 @@ static int run(int argc, char **argv) {
     }
     if (!r) {
         r = renderer(api);
-        window.reset(SDL_CreateWindow("DovEngine", 1024, 640, SDL_WINDOW_RESIZABLE));
+        window.reset(SDL_CreateWindow("DovEngine", graphics.width, graphics.height, SDL_WINDOW_RESIZABLE));
         if (!window)
             throw std::runtime_error(SDL_GetError());
     }
@@ -84,6 +87,9 @@ static int run(int argc, char **argv) {
     auto initial = t;
     using clock = std::chrono::steady_clock;
     auto last = clock::now();
+    auto started = last;
+    double gpuSum = 0, cpuSum = 0;
+    int measured = 0;
     bool paused = false;
     int count = 0;
     while (true) {
@@ -162,8 +168,8 @@ static int run(int argc, char **argv) {
             SDL_Delay(50);
             continue;
         }
-        auto frame =
-            compose(scene, scene.cameras.at(*cam), scene.world(*cam), float(w) / h, false, r->indexed());
+        auto frame = compose(scene, scene.cameras.at(*cam), scene.world(*cam), float(w) / h, false,
+                             r->indexed(), graphics);
         if (r->presenting())
             r->present(frame, w, h);
         else {
@@ -176,6 +182,12 @@ static int run(int argc, char **argv) {
                 !SDL_UpdateWindowSurface(window.get()))
                 throw std::runtime_error(SDL_GetError());
         }
+        auto telemetry = r->counters();
+        cpuSum += std::chrono::duration<double, std::milli>(clock::now() - now).count();
+        if (telemetry.gpuMs >= 0) {
+            gpuSum += telemetry.gpuMs;
+            ++measured;
+        }
         ++count;
         if (requirePresent && count == 3)
             SDL_SetWindowSize(window.get(), 640, 400);
@@ -183,6 +195,11 @@ static int run(int argc, char **argv) {
             auto stats = r->counters();
             std::cout << "frames=" << stats.frames << " mesh uploads=" << stats.uploads
                       << " draw calls=" << stats.drawCalls << " bytes uploaded=" << stats.uploadedBytes
+                      << " internal=" << stats.renderWidth << "x" << stats.renderHeight << " aa=" << stats.aa
+                      << " triangles=" << frame.triangles() << " gpu_allocated_bytes=" << stats.localBytes
+                      << " cpu_frame_ms=" << cpuSum / count
+                      << " gpu_ms=" << (measured ? gpuSum / measured : -1) << " wall_frame_ms="
+                      << std::chrono::duration<double, std::milli>(clock::now() - started).count() / count
                       << " readbacks=" << stats.readbacks << " swapchains=" << stats.rebuilds << std::endl;
             if (requirePresent && (!r->presenting() || stats.readbacks || stats.rebuilds < 2 ||
                                    stats.frames < 4 || !stats.uploads))
@@ -190,8 +207,11 @@ static int run(int argc, char **argv) {
             return finish();
         }
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - now).count();
-        if (ms < 16)
-            SDL_Delay(Uint32(16 - ms));
+        if (graphics.fps > 0) {
+            auto budget = 1000. / graphics.fps;
+            if (ms < budget)
+                SDL_Delay(Uint32(budget - ms));
+        }
     }
 }
 int main(int argc, char **argv) {

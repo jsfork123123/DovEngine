@@ -78,6 +78,15 @@ Editor::Editor(Project p, bool test) : project(p), scene(p.load()), testing(test
     layout->addWidget(view, 1);
     setCentralWidget(center);
     view->initialize(p.api,testing);
+    view->graphics=Graphics::load(project.root()/"Assets");
+    if(view->usesVulkan()){
+        auto modeList=new QComboBox;
+        modeList->addItems({"Lit","Unlit","Normals","Shadow map"});
+        modeList->setToolTip("Scene shading. Disable Wire to inspect material output.");
+        top->addWidget(modeList);
+        connect(modeList,&QComboBox::activated,this,[this](int i){view->debugMode=i;view->update();});
+        connect(tabs,&QTabBar::currentChanged,modeList,[modeList](int i){modeList->setVisible(!i);});
+    }
     toolbar();
     panels();
     auto device = label(q(view->device()), "muted");
@@ -121,7 +130,9 @@ Editor::Editor(Project p, bool test) : project(p), scene(p.load()), testing(test
     browse();
     connect(&ticker, &QTimer::timeout, this, [this] { onFrame(); });
     clock.start();
-    ticker.start(p.profile == "Lightweight" ? 33 : 16);
+    auto fps=view->graphics.fps;
+    if(p.profile=="Lightweight" && !fs::exists(project.root()/"Assets/Graphics.json"))fps=30;
+    ticker.start(fps?std::max(1,int(std::round(1000./fps))):0);
     connect(&autosave, &QTimer::timeout, this, [this] {
         if (!playing && checkpoint == saved) {
             std::error_code ec;
@@ -210,6 +221,20 @@ void Editor::toolbar() {
         action(createMenu, name, {}, [this, name] { create(name); });
     auto window = menuBar()->addMenu("Window");
     window->setObjectName("window");
+    if(view->usesVulkan()){
+        action(window,"Graphics Settings…",{},[this]{graphicsSettings();});
+        action(window,"Lighting…",{},[this]{
+            QStringList entries;
+            std::vector<Id> ids;
+            for(auto &o:scene.objects)if(scene.lights.contains(o.id)||scene.cameras.contains(o.id)){
+                entries<<QString::number(ids.size()+1)+"    "+q(o.name)+(scene.lights.contains(o.id)?"  /  Light":"  /  Atmosphere");
+                ids.push_back(o.id);
+            }
+            if(entries.empty()){QMessageBox::information(this,"Lighting","Add a Light or Camera to edit lighting.");return;}
+            auto item=QInputDialog::getItem(this,"Lighting","Edit in Inspector",entries,0,false);
+            if(!item.isEmpty())choose(ids.at(entries.indexOf(item)));
+        });
+    }
     action(window, "Reset layout", {}, [this] { restoreState(defaultState); });
     tools = addToolBar("Tools");
     tools->setObjectName("tools");
@@ -218,7 +243,7 @@ void Editor::toolbar() {
     auto icon = label("");
     icon->setPixmap(logo().pixmap(28, 28));
     tools->addWidget(icon);
-    tools->addWidget(label("DovEngine  0.2.14", "brand"));
+    tools->addWidget(label("DovEngine  0.2.15", "brand"));
     tools->addSeparator();
     auto group = new QActionGroup(this);
     int index = 0;

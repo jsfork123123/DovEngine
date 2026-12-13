@@ -1,5 +1,5 @@
 #pragma once
-#include "Scene.hpp"
+#include "Graphics.hpp"
 #include <memory>
 #include <span>
 struct SDL_Window;
@@ -42,6 +42,10 @@ struct Surface {
     void *connection{};
 };
 struct RenderStats {
+    double gpuMs=-1;
+    uint64_t localBytes=0;
+    uint32_t renderWidth=0,renderHeight=0;
+    bool vsync=true;
     bool hdr{};
     int aa{};
     uint32_t shadowSize{}, shadowLayers{};
@@ -51,6 +55,8 @@ struct RenderStats {
     uint64_t frames{}, uploads{}, uploadedBytes{}, readbacks{}, rebuilds{}, drawCalls{};
 };
 struct Frame {
+    float scale=1;
+    bool vsync=true;
     MaterialTextures background{};
     PostSettings post;
     glm::vec4 projection{}; // Near, far, horizontal and vertical view scale.
@@ -96,6 +102,6 @@ std::unique_ptr<DovRHI> vulkan(bool validation = false, Surface surface = {});
 // Vulkan is the supported default. Auto is a legacy alias; OpenGL is deprecated.
 std::unique_ptr<DovRHI> renderer(std::string api = "Vulkan", Surface surface = {});
 Frame compose(const Scene &, const Camera &, const Mat4 &cameraTransform, float aspect, bool grid = false,
-              bool indexed = false);
+              bool indexed = false,const Graphics &graphics={},int debug=0);
 std::optional<Id> pick(const Scene &, const Mat4 &vp, glm::vec2 ndc);
 } // namespace Dov

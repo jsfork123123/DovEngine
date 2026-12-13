@@ -40,6 +40,8 @@ class Viewport final : public QWidget {
     bool focusNextPrevChild(bool next) override;
 
   public:
+    Graphics graphics;
+    int debugMode=0;
     Scene &scene;
     Camera camera;
     Transform eye{{5.7, 3.55, 8.15}, {-11.5, 35, 0}};

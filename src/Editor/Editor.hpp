@@ -27,6 +27,7 @@ class Editor final : public QMainWindow {
     QTabWidget *bottom{};
     QPushButton *scriptButton{};
     void syncSky();
+    void graphicsSettings();
     void openScript(Id id, std::string file = {});
     void editSource(Id id, std::string file, bool create = false);
     void attachScript(const Id &id, const std::string &file);

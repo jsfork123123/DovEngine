@@ -225,6 +225,12 @@ vec3 skyColor(vec3 ray,float hour,float clouds){
 void main(){
     vec4 texel=vec4(1.0);
 #ifdef VULKAN
+    uint debugView=pixels[23u+16u*pixels[10]];
+    if(debugView==3u && surface.x== -2.){
+        float depth=textureLod(shadowDepth,vec3(uv*vec2(.5,-.5)+.5,0.),0.).r;
+        outColor=vec4(vec3(depth),1.);
+        return;
+    }
     if(info.x==0xffffffffu){
         vec3 n=unit(normal);
         if((info.z&1u)==0u && !gl_FrontFacing)discard;
@@ -245,6 +251,11 @@ void main(){
             }
         }
         vec3 base=decodeSRGB(tint)*texel.rgb;
+        if(debugView==1u || debugView==2u){
+            vec3 c=debugView==1u?encodeSRGB(base):n*.5+.5;
+            outColor=vec4(linearTarget?decodeSRGB(c):c,1.);
+            return;
+        }
         vec2 rm=surface*vec2(texture(maps[3],uv).r,texture(maps[2],uv).r);
         vec3 lit=surface.x<0.?base:shade(base,n,rm,texture(maps[4],uv).r);
         lit+=decodeSRGB(glow.rgb)*glow.w*texture(maps[5],uv).rgb;
