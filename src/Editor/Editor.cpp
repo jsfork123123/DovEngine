@@ -681,6 +681,7 @@ void Editor::paste() {
         };
         add(source.meshes, scene.meshes);
         add(source.spins, scene.spins);
+        add(source.collisions, scene.collisions);
         add(source.cameras, scene.cameras);
         add(source.lights, scene.lights);
         add(source.scripts, scene.scripts);

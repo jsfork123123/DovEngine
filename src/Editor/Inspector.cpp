@@ -213,6 +213,23 @@ void Editor::inspect() {
         section("SPIN", [this, id] { scene.spins.erase(id); });
         vector("Angular speed   /   ° per second", scene.spins.at(id).degrees, -100000, 1);
     }
+    if (scene.collisions.contains(id)) {
+        if (playing)
+            section("COLLISION");
+        else
+            section("COLLISION", [this, id] { scene.collisions.erase(id); });
+        auto enabled = new QCheckBox("Enabled");
+        enabled->setChecked(scene.collisions.at(id).enabled);
+        enabled->setEnabled(!playing);
+        layout->addWidget(enabled);
+        connect(enabled, &QCheckBox::toggled, this, [this, id](bool value) {
+            scene.collisions.at(id).enabled = value;
+            commit(false);
+        });
+        auto hint = label("Unit box scaled by Transform. Blocks movement of other Collision objects.", "muted");
+        hint->setWordWrap(true);
+        layout->addWidget(hint);
+    }
     if (scene.scripts.contains(id)) {
         for (size_t index = 0; index < scene.scripts.at(id).size(); ++index) {
             auto &script = scene.scripts.at(id)[index];
@@ -276,8 +293,11 @@ void Editor::inspect() {
         }
     }
     QStringList choices;
-    if (!playing)
+    if (!playing) {
         choices << "DovScript";
+        if (!scene.collisions.contains(id))
+            choices << "Collision";
+    }
     if (!scene.meshes.contains(id))
         choices << "Mesh Renderer";
     if (!scene.spins.contains(id))
@@ -318,7 +338,9 @@ void Editor::inspect() {
                 guard(this, [&] { openScript(id); });
                 return;
             }
-            if (k == "Spin")
+            if (k == "Collision")
+                scene.collisions[id] = {};
+            else if (k == "Spin")
                 scene.spins[id] = {};
             else if (k == "Camera")
                 scene.cameras[id] = {};

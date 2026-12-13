@@ -2,8 +2,8 @@
 
 Development proceeds in small, independently compiled and tested changes. No feature is considered verified until its relevant tests pass. Windows graphics and input tests also require a compatible interactive machine or graphics runner.
 
-1. **0.2.2** — Deprecate OpenGL: Vulkan by default, no automatic fallback, explicit legacy support only. New projects use Vulkan. Existing OpenGL project settings remain readable. Windows CI and GPU verification pending at the initial commit.
-2. **0.2.3** — Implement object collision detection and resolution in-house (DovPhysics), with automated tests.
+1. **0.2.2** — Deprecate OpenGL: Vulkan by default, no automatic fallback, explicit legacy support only. New projects use Vulkan. Existing OpenGL project settings remain readable. Windows CI succeeded for the code (run 49141431681); the user confirmed it works.
+2. **0.2.3** — Implement object collision detection and resolution in-house (DovPhysics), with automated tests. Implementation in 0.2.3; verification pending.
 3. **0.2.4** — Build a character controller using the collision system.
 4. **0.2.5** — Add rigid bodies.
 5. **0.2.6** — Add configurable box colliders with editor-only red wireframe bounds.

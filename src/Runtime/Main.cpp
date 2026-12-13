@@ -1,4 +1,5 @@
 #include <DovEngine/Script.hpp>
+#include <DovEngine/Physics.hpp>
 #include <DovEngine/RHI.hpp>
 #include <DovEngine/Assets.hpp>
 #include <SDL3/SDL.h>
@@ -120,7 +121,7 @@ static int run(int argc, char **argv) {
         if (k[SDL_SCANCODE_DOWN])
             keys.insert("DOWN");
         if (!scripted)
-            t.position += glm::mat3(t.orientation()) * local * (dt * 4.f);
+            Physics::setPosition(scene, *cam, t.position + glm::mat3(t.orientation()) * local * (dt * 4.f));
         if (!paused)
             world.advance(scene, dt, keys, mouseDelta);
         auto surf = SDL_GetWindowSurface(window.get());

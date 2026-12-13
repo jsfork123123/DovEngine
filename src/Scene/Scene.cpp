@@ -63,6 +63,7 @@ void Scene::erase(const Id &id) {
         erase(kid);
     cameras.erase(key);
     spins.erase(key);
+    collisions.erase(key);
     meshes.erase(key);
     lights.erase(key);
     scripts.erase(key);
@@ -87,6 +88,7 @@ Id Scene::duplicate(const Id &id, Id root) {
     };
     copy(meshes);
     copy(spins);
+    copy(collisions);
     copy(cameras);
     copy(lights);
     copy(scripts);
@@ -144,6 +146,8 @@ std::string Scene::serialize() const {
             j["camera"]["hour"] = c.hour;
             j["camera"]["clouds"] = c.clouds;
         }
+        if (collisions.contains(i))
+            j["collision"] = {{"enabled", collisions.at(i).enabled}};
         if (spins.contains(i))
             j["spin"] = arr(spins.at(i).degrees);
         if (lights.contains(i)) {
@@ -214,6 +218,8 @@ Scene Scene::parse(std::string_view data) {
                 addScript(sc);
         } else if (j.contains("script"))
             addScript(j.at("script"));
+        if (j.contains("collision"))
+            s.collisions[id] = {j.at("collision").value("enabled", true)};
         if (j.contains("spin"))
             s.spins[id] = {vec(j.at("spin"))};
         if (j.contains("light")) {

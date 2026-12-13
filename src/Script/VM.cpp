@@ -1,4 +1,5 @@
 #include "Internal.hpp"
+#include <DovEngine/Physics.hpp>
 #include <algorithm>
 #include <cmath>
 #include <sstream>
@@ -178,6 +179,10 @@ struct Context {
             error("Scale cannot be zero");
         if (r.slot == Color || r.slot == LightColor || r.slot == CameraColor)
             v = glm::clamp(v, Vec3(0), Vec3(1));
+        if (r.slot == Position) {
+            Physics::setPosition(scene, self.id, v);
+            return;
+        }
         to = v;
     }
     void message(const std::string &s) {

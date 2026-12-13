@@ -1,4 +1,6 @@
-# DovEngine 0.2.2
+# DovEngine 0.2.3 · Collision Update
+
+**0.2.3 (in verifica):** componente Collision opzionale, DovPhysics e movimento DovScript bloccato dagli ostacoli. Vedi [guida alle collisioni](docs/Update-0.2.3.md).
 
 **0.2.2:** Vulkan è il backend predefinito; OpenGL è deprecato. Vedi [roadmap](docs/Update-0.2.5.md). La build Windows del codice di questa versione ha superato la compilazione e i test non grafici (run 49141431681).
 

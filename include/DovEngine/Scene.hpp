@@ -17,6 +17,9 @@ struct Mesh {
     std::string texture;
     float roughness = .68f, metallic = 0;
 };
+struct Collision {
+    bool enabled = true;
+};
 struct Spin {
     Vec3 degrees{0, 45, 0};
 };
@@ -35,6 +38,7 @@ struct Scene {
     std::map<Id, Mesh> meshes;
     std::map<Id, Camera> cameras;
     std::map<Id, Spin> spins;
+    std::map<Id, Collision> collisions;
     std::map<Id, Light> lights;
     std::map<Id, std::vector<ScriptComponent>> scripts;
     Id create(std::string name, std::string shape = "Empty");
