@@ -9,6 +9,9 @@ class Studio final : public QMainWindow {
     QListWidget *explorer;
     QTabWidget *tabs;
     QListWidget *problems;
+    QListWidget *debugOutput;
+    QAction *debugAction;
+    void runDebugCheck();
     std::map<QString, ScriptPage *> documents;
     ScriptPage *current() const;
     void refresh();

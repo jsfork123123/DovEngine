@@ -1,4 +1,6 @@
 #include "Studio.hpp"
+#include "DebugRun.hpp"
+#include <QJsonDocument>
 #include <DovEngine/Script.hpp>
 #include <QCryptographicHash>
 #include <QLocalServer>
@@ -18,6 +20,24 @@ static bool forward(const QString &key, const QString &file) {
     return client.bytesToWrite() == 0 || client.waitForBytesWritten(1000);
 }
 int main(int argc, char **argv) {
+    if (argc == 5 && std::string_view(argv[1]) == "--debug-check") {
+        QCoreApplication app(argc, argv);
+        const auto args = app.arguments();
+        try {
+            auto input = QJsonDocument::fromJson(QByteArray::fromStdString(read(pathOf(args[3])))).object();
+            Script::SourceOverrides overrides;
+            for (auto it = input.begin(); it != input.end(); ++it)
+                overrides.emplace(it.key().toStdString(), it.value().toString().toStdString());
+            auto report = debugRun(Project::open(pathOf(args[2])), overrides);
+            write(pathOf(args[4]), QJsonDocument(report).toJson(QJsonDocument::Compact).toStdString());
+            return 0;
+        } catch (const std::exception &error) {
+            write(pathOf(args[4]), QJsonDocument(QJsonObject{{"fatal", QString::fromUtf8(error.what())}})
+                                       .toJson(QJsonDocument::Compact)
+                                       .toStdString());
+            return 1;
+        }
+    }
     QApplication app(argc, argv);
     app.setApplicationName("DovStudio");
     app.setOrganizationName("DovEngine");
@@ -34,6 +54,7 @@ int main(int argc, char **argv) {
             write(directory / "B.dovscript", "class Broken:");
             Studio studio(project);
             studio.verify();
+            verifyDebugRun(project);
             return 0;
         }
         auto filename = args.value(1);

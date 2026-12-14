@@ -11,7 +11,7 @@ DovScript runs on the engine’s own bytecode interpreter. The same source files
 3. Press **Stop**. Click **Edit** beside `Pilot.dovscript`. Find `sky.hour = 22` and change 22 to 21. Use **Check** to compile, then **Save script**. The next Play loads the new code. A syntax error highlights the relevant line.
 4. Save the scene with **Ctrl+S** to keep attachments and Inspector overrides. The script file is saved separately. All objects using the file share the source but have independent variables. Scene undo and Stop do not revert file edits.
 
-![Pilot behaviour in the built-in editor](ScriptEditor.png)
+[Open and check scripts in DovStudio](DovStudio.md)
 
 ## Make a new behaviour
 

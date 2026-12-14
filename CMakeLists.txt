@@ -119,7 +119,7 @@ if(DOV_EDITOR)
 
     add_executable(DovEditor src/Editor/Main.cpp)
     target_link_libraries(DovEditor PRIVATE DovWorkspace)
-    add_executable(DovStudio src/Studio/Main.cpp src/Studio/Studio.cpp)
+    add_executable(DovStudio src/Studio/Main.cpp src/Studio/Studio.cpp src/Studio/DebugRun.cpp)
     target_link_libraries(DovStudio PRIVATE DovUI Qt6::Network)
     add_dependencies(DovEditor DovStudio)
     if(WIN32)

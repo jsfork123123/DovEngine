@@ -17,6 +17,12 @@ const std::map<std::string, float> &fields(const Code &);
 fs::path location(const fs::path &directory, const std::string &filename);
 std::string source(const fs::path &directory, const std::string &filename);
 std::string starter(const std::string &name);
+struct Failure {
+    std::string file, event, message;
+    Id object;
+    int line;
+};
+using SourceOverrides = std::map<std::string, std::string>;
 class World {
     struct State;
     std::unique_ptr<State> state;
@@ -24,9 +30,11 @@ class World {
   public:
     World();
     ~World();
-    void start(Scene &scene, const fs::path &scripts);
+    void start(Scene &scene, const fs::path &scripts, const SourceOverrides &overrides = {});
     void advance(Scene &scene, float dt, const Keys &down = {}, glm::vec2 mouseDelta = glm::vec2(0));
     void stop(Scene &scene);
     int errors() const;
+    const std::vector<Failure> &failures() const;
+    size_t callbacks() const;
 };
 } // namespace Dov::Script

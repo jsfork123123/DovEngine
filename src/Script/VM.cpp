@@ -504,7 +504,14 @@ struct Context {
 struct World::State {
     std::mt19937 rng{std::random_device{}()};
     std::vector<Instance> instances;
-    int errors = 0;
+    std::vector<Failure> failures;
+    size_t callbacks = 0;
+    void record(const std::string &file, const Id &object, const std::string &event,
+                const std::exception &error) {
+        auto diagnostic = dynamic_cast<const Diagnostic *>(&error);
+        failures.push_back({file, event, error.what(), object, diagnostic ? diagnostic->line : 0});
+        log("Script error in " + file + " / " + (event == "load" ? "" : event + " / ") + error.what());
+    }
     float elapsed = 0;
     double accumulator = 0;
     Keys keys, previous;
@@ -512,12 +519,12 @@ struct World::State {
     void call(Scene &s, Instance &ins, const std::string &name, float dt = 0) {
         if (ins.failed || !ins.code->events.contains(name))
             return;
+        ++callbacks;
         try {
             Context{s, ins, keys, previous, dt, elapsed, mouse, rng}.execute(ins.code->events.at(name));
         } catch (const std::exception &e) {
-            ++errors;
             ins.failed = true;
-            log("Script error in " + ins.file + " / " + name + " / " + e.what());
+            record(ins.file, ins.id, name, e);
         }
     }
     void sync(Scene &s, Instance &ins) {
@@ -539,7 +546,7 @@ struct World::State {
 };
 World::World() : state(std::make_unique<State>()) {}
 World::~World() = default;
-void World::start(Scene &s, const fs::path &dir) {
+void World::start(Scene &s, const fs::path &dir, const SourceOverrides &overrides) {
     state = std::make_unique<State>();
     s.values.clear(); s.hud.clear(); s.captureMouse=false;
     std::map<std::string, Code> cache;
@@ -550,8 +557,10 @@ void World::start(Scene &s, const fs::path &dir) {
         for (size_t index = 0; index < components.size(); ++index) {
             auto &sc = components[index];
             try {
-                if (!cache.contains(sc.file))
-                    cache[sc.file] = compile(source(dir, sc.file));
+                if (!cache.contains(sc.file)) {
+                    auto replacement = overrides.find(sc.file);
+                    cache[sc.file] = compile(replacement == overrides.end() ? source(dir, sc.file) : replacement->second);
+                }
                 auto code = cache.at(sc.file);
                 Instance inst{o.id, index, sc.file, code, code->initial};
                 for (auto &[key, slot] : code->overrides)
@@ -559,8 +568,7 @@ void World::start(Scene &s, const fs::path &dir) {
                         inst.slots.at(slot) = Vec3(sc.values.at(key));
                 state->instances.push_back(std::move(inst));
             } catch (const std::exception &e) {
-                ++state->errors;
-                log("Script error in " + sc.file + " / " + e.what());
+                state->record(sc.file, o.id, "load", e);
             }
         }
     }
@@ -609,6 +617,12 @@ void World::stop(Scene &s) {
     s.values.clear(); s.hud.clear(); s.captureMouse=false;
 }
 int World::errors() const {
-    return state->errors;
+    return int(state->failures.size());
+}
+const std::vector<Failure> &World::failures() const {
+    return state->failures;
+}
+size_t World::callbacks() const {
+    return state->callbacks;
 }
 } // namespace Dov::Script

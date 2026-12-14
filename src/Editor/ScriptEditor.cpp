@@ -1,23 +1,8 @@
-#include "ScriptColors.hpp"
-#include "CodeBox.hpp"
 #include "Editor.hpp"
+#include <QProcess>
 #include <algorithm>
 
 namespace Dov {
-namespace {
-class CodeDialog final : public QDialog {
-  public:
-    CodeBox *box{};
-    using QDialog::QDialog;
-    void reject() override {
-        if (!box->document()->isModified() ||
-            QMessageBox::question(this, "Close script", "Discard unsaved script changes?",
-                                  QMessageBox::Discard | QMessageBox::Cancel,
-                                  QMessageBox::Cancel) == QMessageBox::Discard)
-            QDialog::reject();
-    }
-};
-} // namespace
 void Editor::attachScript(const Id &id, const std::string &file) {
     if (playing || !scene.contains(id))
         return;
@@ -34,11 +19,11 @@ void Editor::openScript(Id id, std::string file) {
     if (playing)
         return;
     if (!file.empty()) {
-        editSource(id, file);
+        launchStudio(file);
         return;
     }
     if (!scene.contains(id)) {
-        statusBar()->showMessage("Select a GameObject in Hierarchy, then click Script.", 5000);
+        launchStudio({});
         return;
     }
     auto folder = project.root() / "Assets/Scripts";
@@ -74,7 +59,7 @@ void Editor::openScript(Id id, std::string file) {
     body->addWidget(ok);
     connect(files, &QComboBox::currentIndexChanged, &d, [&](int i) {
         name->setVisible(!i);
-        ok->setText(i ? "Attach script" : "Create and edit");
+        ok->setText(i ? "Attach and open" : "Create and edit");
         explanation->setText(i ? "Each object gets its own field values."
                                : "Use WASD to move and edit speed in the Inspector.");
     });
@@ -85,6 +70,7 @@ void Editor::openScript(Id id, std::string file) {
             file = files->currentText().toStdString();
             Script::compile(Script::source(folder, file));
             attachScript(id, file);
+            launchStudio(file);
             return;
         }
         auto stem = name->text().trimmed();
@@ -98,165 +84,28 @@ void Editor::openScript(Id id, std::string file) {
             explanation->setText("That script already exists. Select it above to attach it.");
             continue;
         }
-        editSource(id, file, true);
+        createScript(id, file);
+        launchStudio(file);
         return;
     }
 }
-void Editor::editSource(Id id, std::string file, bool create) {
-    auto folder = project.root() / "Assets/Scripts";
-    auto dest = Script::location(folder, file);
-    auto original =
-        create ? Script::starter(showPath(dest.stem()).toStdString()) : Script::source(folder, file);
-    CodeDialog d(this);
-    d.setWindowTitle(q(file) + "   /   DovScript");
-    d.resize(900, 690);
-    auto layout = new QVBoxLayout(&d);
-    layout->setContentsMargins(16, 16, 16, 16);
-    layout->setSpacing(12);
-    auto head = new QHBoxLayout;
-    head->addWidget(label("DovScript", "brand"));
-    head->addSpacing(12);
-    head->addWidget(label("Assets  /  Scripts  /  " + q(file), "muted"));
-    head->addStretch();
-    auto cursorPos = label("", "muted");
-    head->addWidget(cursorPos);
-    layout->addLayout(head);
-    auto box = d.box = new CodeBox;
-    box->setObjectName("code");
-    box->setLineWrapMode(QPlainTextEdit::NoWrap);
-    box->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    box->setTabStopDistance(4 * box->fontMetrics().horizontalAdvance(' '));
-    auto search = new QLineEdit;
-    search->setObjectName("codeSearch");
-    search->setPlaceholderText("Find   Ctrl+F");
-    auto replacement = new QLineEdit;
-    replacement->setObjectName("codeReplace");
-    replacement->setPlaceholderText("Replace with");
-    auto find = [&] {
-        if (search->text().isEmpty()) return;
-        if (!box->find(search->text(), QTextDocument::FindCaseSensitively)) {
-            auto match = box->document()->find(search->text(), 0, QTextDocument::FindCaseSensitively);
-            if (!match.isNull()) box->setTextCursor(match);
-        }
-    };
-    auto tools = new QHBoxLayout;
-    tools->addWidget(search);
-    tools->addWidget(button("Next", find));
-    tools->addWidget(replacement);
-    tools->addWidget(button("Replace all", [&] {
-        if (search->text().isEmpty()) return;
-        auto text = box->toPlainText();
-        auto count = text.count(search->text());
-        if (text.size() + count * (replacement->text().size() - search->text().size()) > 65536) {
-            QMessageBox::warning(&d, "Replace", "The replacement would exceed the script size limit.");
-            return;
-        }
-        auto c = box->textCursor();
-        c.beginEditBlock();
-        auto hit = box->document()->find(search->text(), 0, QTextDocument::FindCaseSensitively);
-        while (!hit.isNull()) {
-            hit.insertText(replacement->text());
-            hit = box->document()->find(search->text(), hit.position(), QTextDocument::FindCaseSensitively);
-        }
-        c.endEditBlock();
-    }, "replaceAll"));
-    auto jump = [&] {
-        bool ok = false;
-        int line = QInputDialog::getInt(&d, "Go to line", "Line", box->textCursor().blockNumber()+1,
-                                        1, box->blockCount(), 1, &ok);
-        if (ok) {
-            box->setTextCursor(QTextCursor(box->document()->findBlockByNumber(line-1)));
-            box->centerCursor();
-            box->setFocus();
-        }
-    };
-    tools->addWidget(button("Go to line", jump));
-    layout->addLayout(tools);
-    connect(search, &QLineEdit::returnPressed, &d, find);
-    new QShortcut(QKeySequence::Find, &d, [&]{search->setFocus(); search->selectAll();});
-    new QShortcut(QKeySequence("F3"), &d, find);
-    new QShortcut(QKeySequence("Ctrl+G"), &d, jump);
-    layout->addWidget(box, 1);
-    layout->addWidget(label("Ctrl+Space  Complete     Ctrl+/  Comment     Ctrl+G  Line     Ctrl+S  Save", "muted"));
-    auto info = label("", "muted");
-    info->setWordWrap(true);
-    info->setObjectName("diagnostic");
-    layout->addWidget(info);
-    new Colors(box->document());
-    connect(box, &QPlainTextEdit::cursorPositionChanged, &d, [&] {
-        auto c = box->textCursor();
-        cursorPos->setText(QString("Ln %1    Col %2").arg(c.blockNumber() + 1).arg(c.positionInBlock() + 1));
-    });
-    connect(box, &QPlainTextEdit::textChanged, &d, [&] {
-        info->setStyleSheet("color:#b0b0b0");
-        info->setText("Tab inserts four spaces. Press Ctrl+S to check and save.");
-        box->setExtraSelections({});
-    });
-    box->setPlainText(q(original));
-    auto check = [&](bool jumpToError = true) {
-        try {
-            auto code = Script::compile(box->toPlainText().toStdString());
-            info->setStyleSheet("color:#8ce1b6");
-            info->setText(
-                QString("Compiled successfully. Public fields    %1").arg(Script::fields(code).size()));
-            box->setExtraSelections({});
-            return true;
-        } catch (const Script::Diagnostic &e) {
-            info->setStyleSheet("color:#ff9aaa");
-            info->setText(QString::fromUtf8(e.what()));
-            auto block = box->document()->findBlockByNumber(std::max(e.line - 1, 0));
-            if (block.isValid()) {
-                QTextEdit::ExtraSelection error;
-                error.cursor = QTextCursor(block);
-                error.format.setBackground(QColor("#641e2d"));
-                error.format.setProperty(QTextFormat::FullWidthSelection, true);
-                box->setExtraSelections({error});
-                if (jumpToError) {
-                    box->setTextCursor(error.cursor);
-                    box->centerCursor();
-                }
-            }
-            if (jumpToError) box->setFocus();
-            return false;
-        }
-    };
-    QTimer lint;
-    lint.setSingleShot(true);
-    connect(box, &QPlainTextEdit::textChanged, &d, [&]{lint.start(350);});
-    connect(&lint, &QTimer::timeout, &d, [&]{check(false);});
-    auto saveSource = [&] {
-        guard(&d, [&] {
-            if (!check())
-                return;
-            auto next = box->toPlainText().toStdString();
-            dest = Script::location(folder, file);
-            if (create && fs::exists(dest))
-                throw std::runtime_error("A file with this name already exists.");
-            if (!create && Script::source(folder, file) != original)
-                throw std::runtime_error("The script changed on disk. Copy your edits and reopen it.");
-            if (create || original != next)
-                write(dest, next);
-            box->document()->setModified(false);
-            d.accept();
-        });
-    };
-    auto buttons = new QHBoxLayout;
-    buttons->addWidget(button("Check", [&]{check();}, "checkScript"));
-    buttons->addStretch();
-    buttons->addWidget(button("Cancel", [&] { d.reject(); }));
-    buttons->addWidget(button(create ? "Save and attach" : "Save script", saveSource, "primary"));
-    layout->addLayout(buttons);
-    auto shortcut = new QShortcut(QKeySequence::Save, &d);
-    connect(shortcut, &QShortcut::activated, &d, saveSource);
-    check();
-    box->setFocus();
-    if (d.exec() != QDialog::Accepted)
-        return;
-    log("Saved " + file);
-    if (scene.contains(id))
-        attachScript(id, file);
-    else
-        inspect();
+void Editor::createScript(const Id &id, const std::string &file) {
+    auto path = Script::location(project.root() / "Assets/Scripts", file);
+    if (fs::exists(path))
+        throw std::runtime_error("A file with this name already exists.");
+    write(path, Script::starter(showPath(path.stem()).toStdString()));
+    attachScript(id, file);
     browse();
+}
+void Editor::launchStudio(const std::string &file) {
+    auto executable = QCoreApplication::applicationDirPath() + "/DovStudio";
+#ifdef _WIN32
+    executable += ".exe";
+#endif
+    QStringList args{showPath(project.file)};
+    if (!file.empty())
+        args.append(q(file));
+    if (!QProcess::startDetached(executable, args))
+        throw std::runtime_error("Cannot launch DovStudio. Keep it alongside DovEditor.");
 }
 } // namespace Dov

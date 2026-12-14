@@ -58,40 +58,8 @@ void Editor::verify(const QString &path) {
             commit(false);
         }
         if (pilot) {
-            bool checked = false;
-            QTimer::singleShot(0, this, [&] {
-                auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-                if (!dialog)
-                    return;
-                auto box = dialog->findChild<QPlainTextEdit *>("code");
-                auto btn = dialog->findChild<QPushButton *>("checkScript");
-                auto saveBtn = dialog->findChild<QPushButton *>("primary");
-                if (box && btn && saveBtn) {
-                    auto src = box->toPlainText();
-                    auto find = dialog->findChild<QLineEdit *>("codeSearch");
-                    auto replace = dialog->findChild<QLineEdit *>("codeReplace");
-                    auto all = dialog->findChild<QPushButton *>("replaceAll");
-                    auto completion = box->findChild<QCompleter *>();
-                    if (!find || !replace || !all || !completion) { dialog->done(0); return; }
-                    find->setText("speed");
-                    replace->setText("travelSpeed");
-                    all->click();
-                    bool toolsOk = box->toPlainText().contains("travelSpeed") &&
-                        completion->model()->match(completion->model()->index(0,0), Qt::DisplayRole,
-                                                   "Physics.raycast", 1, Qt::MatchExactly).size() == 1;
-                    box->undo();
-                    toolsOk = toolsOk && box->toPlainText() == src;
-                    box->setPlainText("class Broken:");
-                    btn->click();
-                    checked = toolsOk && dialog->findChild<QLabel *>("diagnostic")->text().startsWith("Line ");
-                    box->setPlainText(src);
-                    saveBtn->click();
-                }
-                if (dialog->isVisible())
-                    dialog->done(0);
-            });
-            editSource(selection, "Verify.dovscript", true);
-            check(checked && scene.scripts.contains(selection), "Code editor or attachment failed");
+            createScript(selection, "Verify.dovscript");
+            check(scene.scripts.contains(selection), "Script creation or attachment failed");
             check(scene.scripts.at(selection).front().file == "Verify.dovscript", "Wrong script attached");
             check(Script::fields(
                       Script::compile(Script::source(project.root() / "Assets/Scripts", "Verify.dovscript")))
@@ -127,16 +95,6 @@ void Editor::verify(const QString &path) {
         check(scene.cameras.at(camera).hour == 22, "Night preset");
         history(false);
         check(scene.serialize() == original, "Sky undo");
-        bool captured = false;
-        QTimer::singleShot(0, this, [&] {
-            auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-            if (!dialog)
-                return;
-            captured = path.isEmpty() || dialog->grab().save(pathTo("ScriptEditor.png"));
-            dialog->reject();
-        });
-        openScript(id, "Pilot.dovscript");
-        check(captured, "Script editor preview");
         statusBar()->clearMessage();
         console->clear();
         auto before = scene.at(id).transform.position;

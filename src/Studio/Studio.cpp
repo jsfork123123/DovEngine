@@ -2,6 +2,11 @@
 #include "../Editor/CodeBox.hpp"
 #include "../Editor/ScriptColors.hpp"
 #include <QSaveFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QTemporaryDir>
 #include <algorithm>
 namespace Dov {
 class ScriptPage final : public CodeBox {
@@ -48,6 +53,32 @@ Studio::Studio(Project source) : project(std::move(source)), scripts(project.roo
     panel("Project Scripts", Qt::LeftDockWidgetArea, explorer);
     problems = new QListWidget;
     panel("Problems", Qt::BottomDockWidgetArea, problems);
+    auto problemsDock = qobject_cast<QDockWidget *>(problems->parentWidget());
+    debugOutput = new QListWidget;
+    panel("Debug Check", Qt::BottomDockWidgetArea, debugOutput);
+    auto debugDock = qobject_cast<QDockWidget *>(debugOutput->parentWidget());
+    tabifyDockWidget(problemsDock, debugDock);
+    problemsDock->raise();
+    auto debug = menuBar()->addMenu("&Debug");
+    debugAction = debug->addAction("Run Debug Check", QKeySequence("F6"), this,
+                                   [this] { guard(this, [this] { runDebugCheck(); }); });
+    connect(debugOutput, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) {
+        const auto file = item->data(Qt::UserRole).toString();
+        if (file.isEmpty())
+            return;
+        guard(this, [this, file, item] {
+            open(file);
+            const int line = item->data(Qt::UserRole + 1).toInt();
+            if (line > 0) {
+                auto page = current();
+                auto block = page->document()->findBlockByNumber(line - 1);
+                if (block.isValid()) {
+                    page->setTextCursor(QTextCursor(block));
+                    page->centerCursor();
+                }
+            }
+        });
+    });
     auto file = menuBar()->addMenu("&File");
     file->addAction("&Save", QKeySequence::Save, this, [this] {
         if (auto page = current())
@@ -76,6 +107,48 @@ Studio::Studio(Project source) : project(std::move(source)), scripts(project.roo
         auto first = page->document()->find(term);
         if (!first.isNull())
             page->setTextCursor(first);
+    });
+    edit->addAction("Go to Line", QKeySequence("Ctrl+G"), this, [this] {
+        auto page = current();
+        if (!page)
+            return;
+        bool accepted = false;
+        int line = QInputDialog::getInt(this, "Go to Line", "Line", page->textCursor().blockNumber() + 1, 1,
+                                        page->blockCount(), 1, &accepted);
+        if (!accepted)
+            return;
+        page->setTextCursor(QTextCursor(page->document()->findBlockByNumber(line - 1)));
+        page->centerCursor();
+        page->setFocus();
+    });
+    edit->addAction("Replace", QKeySequence("Ctrl+H"), this, [this] {
+        auto page = current();
+        if (!page)
+            return;
+        bool accepted = false;
+        auto term = QInputDialog::getText(this, "Replace in Script", "Find", QLineEdit::Normal,
+                                          page->textCursor().selectedText(), &accepted);
+        if (!accepted || term.isEmpty())
+            return;
+        auto replacement = QInputDialog::getText(this, "Replace in Script", "Replace all with",
+                                                 QLineEdit::Normal, {}, &accepted);
+        if (!accepted)
+            return;
+        auto source = page->toPlainText();
+        const auto count = source.count(term);
+        if (!count)
+            return;
+        if (source.size() + count * (replacement.size() - term.size()) > 65536) {
+            QMessageBox::warning(this, "Replace", "The replacement would exceed the script size limit.");
+            return;
+        }
+        auto cursor = page->textCursor();
+        cursor.beginEditBlock();
+        for (auto match = page->document()->find(term, 0); !match.isNull();
+             match = page->document()->find(term, match.position())) {
+            match.insertText(replacement);
+        }
+        cursor.endEditBlock();
     });
     auto nextTab = new QShortcut(QKeySequence("Ctrl+Tab"), this);
     connect(nextTab, &QShortcut::activated, this, [this] {
@@ -220,6 +293,86 @@ void Studio::closeEvent(QCloseEvent *event) {
     }
     event->accept();
 }
+void Studio::runDebugCheck() {
+    auto snapshot = std::make_shared<QTemporaryDir>();
+    if (!snapshot->isValid())
+        throw std::runtime_error("Cannot create Debug Check workspace");
+    QJsonObject documentsSnapshot;
+    for (const auto &[key, page] : documents)
+        if (page == current() || page->document()->isModified())
+            documentsSnapshot.insert(page->file, page->toPlainText());
+    auto input = snapshot->filePath("input.json");
+    auto output = snapshot->filePath("report.json");
+    write(pathOf(input), QJsonDocument(documentsSnapshot).toJson(QJsonDocument::Compact).toStdString());
+
+    auto worker = new QProcess(this);
+    auto timeout = new QTimer(worker);
+    timeout->setSingleShot(true);
+    connect(timeout, &QTimer::timeout, worker, [worker] {
+        worker->setProperty("timedOut", true);
+        worker->kill();
+    });
+    auto finish = [this, worker, snapshot, output](int status, QProcess::ExitStatus exit) {
+        debugAction->setEnabled(true);
+        worker->deleteLater();
+        debugOutput->clear();
+        if (worker->property("timedOut").toBool()) {
+            debugOutput->addItem("Debug Check timed out after 15 seconds.");
+            return;
+        }
+        if (!QFileInfo::exists(output)) {
+            debugOutput->addItem("Debug Check could not produce a report. " + worker->errorString());
+            return;
+        }
+        guard(this, [this, output, status, exit] {
+            auto report = QJsonDocument::fromJson(QByteArray::fromStdString(read(pathOf(output)))).object();
+            if (status || exit != QProcess::NormalExit || report.isEmpty()) {
+                debugOutput->addItem("Debug Check failed / " +
+                                     report.value("fatal").toString("Invalid report"));
+                return;
+            }
+            auto issues = report.value("issues").toArray();
+            auto frames = report.value("frames").toInt();
+            auto callbacks = report.value("callbacks").toInt();
+            if (!frames)
+                debugOutput->addItem("Compilation failed. Simulation was skipped.");
+            else if (!callbacks)
+                debugOutput->addItem("No script callbacks ran in the saved scene.");
+            else
+                debugOutput->addItem(QString("%1 frames / %2 callbacks / slowest simulation step %3 ms")
+                                         .arg(frames)
+                                         .arg(callbacks)
+                                         .arg(report.value("peakMs").toDouble(), 0, 'f', 2));
+            if (issues.isEmpty() && callbacks)
+                debugOutput->addItem("No errors during the idle simulation.");
+            for (const auto &value : issues) {
+                auto issue = value.toObject();
+                auto file = issue.value("file").toString();
+                auto object = issue.value("object").toString();
+                auto text = file + " / " + issue.value("event").toString();
+                if (!object.isEmpty())
+                    text += " / " + object;
+                auto row = new QListWidgetItem(text + " / " + issue.value("message").toString(), debugOutput);
+                row->setData(Qt::UserRole, file);
+                row->setData(Qt::UserRole + 1, issue.value("line").toInt());
+            }
+        });
+    };
+    connect(worker, &QProcess::finished, this, finish);
+    connect(worker, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            finish(-1, QProcess::CrashExit);
+    });
+    debugAction->setEnabled(false);
+    debugOutput->clear();
+    debugOutput->addItem("Checking the saved scene with the current script buffers…");
+    debugOutput->parentWidget()->show();
+    debugOutput->parentWidget()->raise();
+    timeout->start(15000);
+    worker->start(QCoreApplication::applicationFilePath(),
+                  {"--debug-check", showPath(project.file), input, output});
+}
+
 void Studio::verify() {
     auto assertThat = [](bool ok) {
         if (!ok)

@@ -1,4 +1,3 @@
-#include <QProcess>
 #include "../Hub/Package.hpp"
 #include "../Hub/FirstPerson.hpp"
 #include "Editor.hpp"
@@ -497,12 +496,7 @@ void Editor::assetOpen(const fs::path &path) {
     if (playing || !fs::is_regular_file(path))
         return;
     if (path.extension() == ".dovscript" && path.parent_path() == project.root() / "Assets/Scripts") {
-        auto executable = QCoreApplication::applicationDirPath() + "/DovStudio";
-#ifdef _WIN32
-        executable += ".exe";
-#endif
-        if (!QProcess::startDetached(executable, {showPath(project.file), showPath(path.filename())}))
-            openScript({}, showPath(path.filename()).toStdString());
+        openScript({}, showPath(path.filename()).toStdString());
         return;
     }
     if (path.extension() == ".dovmat") {
