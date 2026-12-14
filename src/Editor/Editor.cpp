@@ -243,7 +243,7 @@ void Editor::toolbar() {
     auto icon = label("");
     icon->setPixmap(logo().pixmap(28, 28));
     tools->addWidget(icon);
-    tools->addWidget(label("DovEngine  0.2.16", "brand"));
+    tools->addWidget(label("DovEngine  0.2.17", "brand"));
     tools->addSeparator();
     auto group = new QActionGroup(this);
     int index = 0;

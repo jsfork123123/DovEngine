@@ -1,3 +1,4 @@
+#include <DovEngine/DriverProbe.hpp>
 #include "Editor.hpp"
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
@@ -193,6 +194,10 @@ void Editor::verify(const QString &path) {
 }
 } // namespace Dov
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    if (argc == 3 && std::string_view(argv[1]) == "--dov-vk-probe")
+        return Dov::driverProbeMain(argv[2]);
+#endif
     using namespace Dov;
     QApplication app(argc, argv);
     app.setOrganizationName("DovEngine");
@@ -218,6 +223,10 @@ int main(int argc, char **argv) {
             return 0;
         if (args.contains("--gl"))
             project->api = "OpenGL";
+#ifdef _WIN32
+        if (!test && project->api != "OpenGL" && !std::getenv("DOV_OFFSCREEN"))
+            prepareVulkanDriver();
+#endif
         Editor editor(*project, test);
         if (test) {
             editor.verify(args.value(args.indexOf("--verify") + 1));

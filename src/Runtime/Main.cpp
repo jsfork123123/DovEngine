@@ -1,3 +1,4 @@
+#include <DovEngine/DriverProbe.hpp>
 #include <DovEngine/Script.hpp>
 #include <DovEngine/Physics.hpp>
 #include <DovEngine/RHI.hpp>
@@ -46,6 +47,10 @@ static int run(int argc, char **argv) {
             scene = Scene::parse(read(file));
         }
     }
+#ifdef _WIN32
+    if (api != "OpenGL" && !forceReadback)
+        prepareVulkanDriver();
+#endif
     auto cam = scene.camera();
     if (!cam)
         throw std::runtime_error("Scene needs an active Camera");
@@ -215,6 +220,10 @@ static int run(int argc, char **argv) {
     }
 }
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    if (argc == 3 && std::string_view(argv[1]) == "--dov-vk-probe")
+        return Dov::driverProbeMain(argv[2]);
+#endif
     int status = 1;
     try {
         if (!SDL_Init(SDL_INIT_VIDEO))

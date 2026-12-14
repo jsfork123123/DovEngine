@@ -1,4 +1,4 @@
-# DovEngine 0.2.16 · Vulkan development build
+# DovEngine 0.2.17 · Vulkan development build
 
 [Rendering changes and tests](docs/Graphics.md)
 

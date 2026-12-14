@@ -4,6 +4,7 @@
 #include <SDL3/SDL_vulkan.h>
 #ifdef _WIN32
 #include <windows.h>
+#include "DriverSelection.hpp"
 #include <vulkan/vulkan_win32.h>
 #elif defined(__linux__)
 struct xcb_connection_t;
@@ -614,6 +615,19 @@ class Vulkan final : public DovRHI {
         VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
         ci.pApplicationInfo = &app;
         const char *layer = "VK_LAYER_KHRONOS_validation";
+#ifndef NDEBUG
+        // Debug builds opt in when the SDK layer is installed.
+        if (!validation) {
+            uint32_t count = 0;
+            if (vkEnumerateInstanceLayerProperties(&count, nullptr) == VK_SUCCESS && count) {
+                std::vector<VkLayerProperties> layers(count);
+                if (vkEnumerateInstanceLayerProperties(&count, layers.data()) == VK_SUCCESS)
+                    validation = std::any_of(layers.begin(), layers.end(), [layer](const auto &item) {
+                        return std::strcmp(item.layerName, layer) == 0;
+                    });
+            }
+        }
+#endif
         if (validation) {
             ci.enabledLayerCount = 1;
             ci.ppEnabledLayerNames = &layer;
@@ -816,6 +830,13 @@ class Vulkan final : public DovRHI {
         makePipeline();
         log(info);
     }
+#ifdef _WIN32
+    Drivers::Adapter adapter() const {
+        return {properties.deviceName, properties.vendorID, properties.deviceID, properties.driverVersion,
+                properties.apiVersion, properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 :
+                properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1};
+    }
+#endif
     std::string device() const override { return info; }
     bool presenting() const override { return surface != VK_NULL_HANDLE; }
     bool indexed() const override { return true; }
@@ -1062,6 +1083,18 @@ class Vulkan final : public DovRHI {
     }
 };
 } // namespace
+#ifdef _WIN32
+Drivers::Adapter probeVulkanWindow(HWND hwnd) {
+    Vulkan renderer;
+    renderer.init(std::getenv("DOV_VALIDATION") != nullptr, {nullptr, reinterpret_cast<uintptr_t>(hwnd)});
+    auto scene=Scene::demo();
+    auto camera=scene.camera().value();
+    auto frame=compose(scene,scene.cameras.at(camera),scene.world(camera),1,false,true);
+    for(int i=0;i<3;i++)renderer.present(frame,96,96);
+    if(renderer.counters().frames<2)throw std::runtime_error("Vulkan presentation failed");
+    return renderer.adapter();
+}
+#endif
 std::unique_ptr<DovRHI> vulkan(bool validation, Surface surface) {
     auto v = std::make_unique<Vulkan>();
     v->init(validation, surface);
