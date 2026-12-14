@@ -69,7 +69,7 @@ const Symbols builtins = {{"transform.position", {Position, Vec}},
                           {"renderer.color", {Color, Vec}},
                           {"motion.velocity", {MotionVelocity, Vec}},
                           {"motion.force", {MotionForce, Vec}}, {"motion.impulse", {MotionImpulse, Vec}},
-                          {"collision.friction", {Friction}},
+                          {"collision.friction", {Friction}}, {"audio.volume", {AudioVolume}},
                           {"body.angularVelocity", {AngularVelocity, Vec}}, {"body.torque", {Torque, Vec}},
                           {"body.grounded", {Grounded}}, {"physics.other", {ContactOther}},
                           {"body.isCharacter", {IsCharacter}},
@@ -317,6 +317,11 @@ class Compiler {
                 t.expect("(");
                 call(t, name, 0);
             } else if (t.take("pass")) {
+            } else if (t.peek()=="Audio.play" || t.peek()=="Audio.stop") {
+                const bool play=t.next()=="Audio.play";
+                t.expect("(");
+                t.expect(")");
+                emitOp(play ? Op::PlayAudio : Op::StopAudio,t);
             } else if (t.take("Input.capture")) {
                 t.expect("(");
                 if (expr(t) != Num) t.fail("Expected a boolean");
@@ -505,7 +510,7 @@ class Compiler {
 } // namespace
 std::vector<std::string> completions() {
     std::vector<std::string> names{"Input.getAxis", "Input.getKey", "Input.getKeyDown", "Input.getKeyUp",
-        "Scene.find", "Physics.raycast", "State.get", "State.set", "Input.capture", "HUD.text", "Debug.log",
+        "Scene.find", "Physics.raycast", "State.get", "State.set", "Input.capture", "Audio.play", "Audio.stop", "HUD.text", "Debug.log",
         "float", "bool", "private", "public", "override", "return", "while", "else", "class", "extends", "Behaviour",
         "start", "update", "fixedUpdate", "lateUpdate", "awake", "onEnable", "onDisable", "onDestroy"};
     for (const auto &group : contactEvents)

@@ -1,6 +1,7 @@
 #pragma once
 #include "UI.hpp"
 #include <DovEngine/Assets.hpp>
+#include <DovEngine/Audio.hpp>
 #include "Viewport.hpp"
 namespace Dov {
 class Hierarchy final : public QTreeWidget {
@@ -23,6 +24,7 @@ class Editor final : public QMainWindow {
     Project project;
     Scene scene;
     Script::World simulation;
+    Audio::Playback audio;
     QComboBox *skyPreset{};
     QTabWidget *bottom{};
     QPushButton *scriptButton{};

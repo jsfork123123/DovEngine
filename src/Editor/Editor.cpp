@@ -167,7 +167,7 @@ void Editor::toolbar() {
     action(file, "Import asset…", QKeySequence("Ctrl+I"), [this] {
         auto file = QFileDialog::getOpenFileName(this, "Import asset", {},
                                                  "Assets (*.obj *.stl *.glb *.gltf *.fbx *.3ds *.ply *.dae "
-                                                 "*.png *.jpg *.jpeg *.tga *.bmp *.ppm *.hdr *.dovscript)");
+                                                 "*.png *.jpg *.jpeg *.tga *.bmp *.ppm *.hdr *.wav *.dovscript)");
         if (!file.isEmpty())
             importAsset(pathOf(file));
     });
@@ -412,7 +412,7 @@ void Editor::panels() {
             auto file =
                 QFileDialog::getOpenFileName(this, "Import asset", {},
                                              "Assets (*.obj *.stl *.glb *.gltf *.fbx *.3ds *.ply "
-                                             "*.dae *.png *.jpg *.jpeg *.tga *.bmp *.ppm *.hdr *.dovscript)");
+                                             "*.dae *.png *.jpg *.jpeg *.tga *.bmp *.ppm *.hdr *.wav *.dovscript)");
             if (!file.isEmpty())
                 importAsset(pathOf(file));
         });
@@ -483,7 +483,7 @@ void Editor::browse() {
             node->setForeground(0, QColor("#ff9aaa"));
         }
     }
-    for (QString folder : {"Scenes", "Scripts"})
+    for (QString folder : {"Scenes", "Scripts", "Audio"})
         for (int i = 0; i < assets->topLevelItemCount(); ++i)
             if (assets->topLevelItem(i)->text(0) == folder) {
                 auto scenes = assets->takeTopLevelItem(i);
@@ -543,6 +543,20 @@ void Editor::importAsset(const fs::path &file) {
     if (playing)
         throw std::runtime_error("Stop Play Mode before importing");
     auto ext = showPath(file.extension()).toLower();
+    if (ext == ".wav") {
+        auto folder=project.root()/"Assets/Audio";
+        fs::create_directories(folder);
+        if (fs::is_symlink(folder)) throw std::runtime_error("Linked Audio folders are unsupported");
+        auto destination=folder/file.filename();
+        if (fs::exists(destination) && !fs::equivalent(destination,file))
+            throw std::runtime_error("An audio clip with that name already exists");
+        Audio::validateWav(file);
+        if (!fs::exists(destination)) fs::copy_file(file,destination);
+        browse();
+        inspect();
+        statusBar()->showMessage("Audio imported / "+showPath(file.filename()),4500);
+        return;
+    }
     if (ext == ".dovscript") {
         auto folder = project.root() / "Assets/Scripts";
         auto name = showPath(file.filename()).toStdString();
@@ -792,9 +806,11 @@ void Editor::run(bool start) {
         playSnapshot = scene.serialize();
         log("Play started");
         simulation.start(scene, project.root() / "Assets/Scripts");
+        audio.start(project.root() / "Assets/Audio");
         if (!scene.scripts.empty())
             bottom->setCurrentIndex(1);
     } else {
+        audio.stop();
         simulation.stop(scene);
         scene = Scene::parse(playSnapshot);
         playSnapshot.clear();
@@ -811,6 +827,7 @@ void Editor::run(bool start) {
 void Editor::pause() {
     if (playing) {
         paused = !paused;
+        audio.pause(paused);
         view->takeMouseDelta();
         refresh();
         if (!paused)
@@ -831,6 +848,7 @@ void Editor::onFrame() {
     if (playing && !paused) {
         auto count = simulation.errors();
         simulation.advance(scene, dt, view->input(), view->takeMouseDelta());
+        audio.update(scene);
         if (simulation.errors() > count)
             bottom->setCurrentIndex(1);
         syncSky();

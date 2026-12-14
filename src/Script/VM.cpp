@@ -79,6 +79,11 @@ struct Context {
         if (!scene.motion.contains(self.id)) error("motion requires a Motion component");
         return scene.motion.at(self.id);
     }
+    AudioSource &localAudio() {
+        auto source=scene.audioSources.find(self.id);
+        if (source==scene.audioSources.end()) error("audio requires Audio Source");
+        return source->second;
+    }
     RigidBody &localBody() {
         auto body = scene.bodies.find(self.id);
         if (body == scene.bodies.end()) error("body requires Rigid Body");
@@ -163,6 +168,7 @@ struct Context {
     }
     Vec3 fetch(Reference r) {
         switch (r.slot) {
+        case AudioVolume: return Vec3(localAudio().volume);
         case ContactOther: return Vec3(float(other));
         case Grounded: return Vec3(float(localBody().grounded));
         case IsCharacter: return Vec3(float(scene.bodies.contains(self.id) && scene.bodies.at(self.id).mode == BodyMode::Character));
@@ -222,6 +228,7 @@ struct Context {
         case Friction:
             if (!scene.collisions.contains(self.id)) error("friction requires Collision");
             scene.collisions.at(self.id).friction = glm::clamp(v.x, 0.f, 2.f); return;
+        case AudioVolume: localAudio().volume=glm::clamp(v.x,0.f,1.f); return;
         case MotionMass:
             if (v.x <= 0) error("Mass must be positive");
             localMotion().mass = v.x;
@@ -285,6 +292,14 @@ struct Context {
             switch (op.op) {
             case Op::Self: num(float(handle(self.id))); break;
             case Op::Random: num(std::generate_canonical<float,24>(rng)); break;
+            case Op::PlayAudio:
+            case Op::StopAudio: {
+                localAudio();
+                auto &command=scene.audioCommands[self.id];
+                ++command.sequence;
+                command.play=op.op==Op::PlayAudio;
+                break;
+            }
             case Op::Capture: scene.captureMouse=pop().x!=0; break;
             case Op::Find: {
                 int index=0;
@@ -585,7 +600,7 @@ World::World() : state(std::make_unique<State>()) {}
 World::~World() = default;
 void World::start(Scene &s, const fs::path &dir, const SourceOverrides &overrides) {
     state = std::make_unique<State>();
-    s.values.clear(); s.hud.clear(); s.captureMouse=false;
+    s.values.clear(); s.hud.clear(); s.audioCommands.clear(); s.captureMouse=false;
     std::map<std::string, Code> cache;
     for (const auto &o : s.objects) {
         if (!s.scripts.contains(o.id))
@@ -653,7 +668,7 @@ void World::stop(Scene &s) {
             state->call(s, ins, "onDestroy");
         }
     state->instances.clear();
-    s.values.clear(); s.hud.clear(); s.captureMouse=false;
+    s.values.clear(); s.hud.clear(); s.audioCommands.clear(); s.captureMouse=false;
 }
 int World::errors() const {
     return int(state->failures.size());

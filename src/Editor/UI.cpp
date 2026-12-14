@@ -278,7 +278,7 @@ std::optional<Project> hub(QString capture) {
             path->setText(dir);
     }));
     auto templ = new QComboBox;
-    templ->addItems({"Sky Pilot", "Beacon Island", "Core Demo", "Empty 3D", "Empty 2D", "First Person Shooter", "Physics Lab"});
+    templ->addItems({"Sky Pilot", "Beacon Island", "Core Demo", "Empty 3D", "Empty 2D", "First Person Shooter", "Physics Lab", "Audio Lab"});
     right->addWidget(label("Template", "muted"));
     right->addWidget(templ);
     auto api = new QComboBox;

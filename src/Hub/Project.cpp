@@ -6,6 +6,8 @@ namespace Dov {
 using J = nlohmann::json;
 Scene makeSkyPilot();
 Scene physicsLab();
+Scene audioLab();
+void generateAudioLabClip(const fs::path &directory);
 void writePhysicsLabScripts(const fs::path &scripts);
 void writePilotScripts(const fs::path &directory);
 static void checkName(const std::string &n) {
@@ -56,6 +58,7 @@ Project Project::create(const fs::path &base, std::string n, std::string type, s
     Project p{folder / utf8Path(n + ".dovproject"), n, api, profile};
     if (type == "First Person Shooter") installGameplay(folder / "Assets" / "Scripts");
     if (type == "Physics Lab") writePhysicsLabScripts(folder / "Assets/Scripts");
+    if (type == "Audio Lab") generateAudioLabClip(folder / "Assets/Audio");
     if (type == "Sky Pilot")
         writePilotScripts(folder / "Assets" / "Scripts");
     write(p.mainScene(), scene.serialize());
@@ -78,6 +81,7 @@ Project Project::duplicate(const fs::path &base, std::string n) const {
     return p;
 }
 Scene Project::sample(std::string type) {
+    if (type == "Audio Lab") return audioLab();
     if (type == "Physics Lab") return physicsLab();
     if (type == "First Person Shooter") return firstPersonScene();
     if (type == "Sky Pilot")

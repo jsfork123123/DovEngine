@@ -58,6 +58,7 @@ enum class Op {
     Text,
     Print,
     Raycast, Random, Find, Self, WorldPosition, WorldForward, GetValue, SetValue, Hud, Capture,
+    PlayAudio, StopAudio,
     PrintVec
 };
 enum Builtin {
@@ -79,7 +80,7 @@ enum Builtin {
     HasMesh = -29, HasCamera = -30, HasLight = -31, HasSpin = -32,
     LightType=-33, LightRange=-34, LightInner=-35, LightOuter=-36, Ambient=-37, EnvironmentPower=-38,
     Wind=-39,Haze=-40,Fog=-41,FogBase=-42,FogHeight=-43,FogFalloff=-44,SyncSun=-45,
-    MotionVelocity=-46, MotionAcceleration=-47, MotionMass=-48, UseGravity=-49, Gravity=-50, MotionForce=-51, MotionImpulse=-52, Friction=-53, AngularVelocity=-54, Torque=-55, Grounded=-56, ContactOther=-57, IsCharacter=-58
+    MotionVelocity=-46, MotionAcceleration=-47, MotionMass=-48, UseGravity=-49, Gravity=-50, MotionForce=-51, MotionImpulse=-52, Friction=-53, AngularVelocity=-54, Torque=-55, Grounded=-56, ContactOther=-57, IsCharacter=-58, AudioVolume=-59
 };
 struct Reference {
     int slot = 0;

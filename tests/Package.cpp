@@ -1,6 +1,7 @@
 #include "Package.hpp"
 #include <DovEngine/Script.hpp>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QTemporaryDir>
 #include <iostream>
 using namespace Dov;
@@ -63,4 +64,22 @@ int main(int argc, char **argv) {
     std::cout << log.toStdString();
     check(game.exitStatus() == QProcess::NormalExit && game.exitCode() == 0 && log.contains("Pilot ready"),
           "relocated game");
+    auto lab = Project::create(base, "Audio project", "Audio Lab");
+    auto labExe = buildGame(lab, bin, base / "Audio build", windows);
+    auto clip = lab.root() / "Assets/Audio/Beacon.wav";
+    check(read(labExe.parent_path() / "GameData/Assets/Audio/Beacon.wav") == read(clip), "standalone WAV");
+    fs::remove(clip);
+    reject([&] { buildGame(lab, bin, base / "Missing WAV", windows); });
+    fs::remove_all(lab.root());
+    QProcess audioGame;
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("SDL_AUDIO_DRIVER", "dummy");
+    audioGame.setProcessEnvironment(environment);
+    audioGame.setWorkingDirectory(dir.path());
+    audioGame.start(QString::fromStdU16String(labExe.u16string()), {"--frames", "3"});
+    check(audioGame.waitForFinished(30000), "audio runtime timed out");
+    auto audioLog = audioGame.readAllStandardError() + audioGame.readAllStandardOutput();
+    check(audioGame.exitStatus() == QProcess::NormalExit && audioGame.exitCode() == 0 &&
+              !audioLog.contains("Audio /") && !audioLog.contains("Audio device"),
+          "standalone audio runtime");
 }

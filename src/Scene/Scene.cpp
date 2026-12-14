@@ -64,6 +64,9 @@ void Scene::erase(const Id &id) {
     cameras.erase(key);
     spins.erase(key);
     motion.erase(key);
+    audioSources.erase(key);
+    audioListeners.erase(key);
+    audioCommands.erase(key);
     bodies.erase(key);
     collisions.erase(key);
     meshes.erase(key);
@@ -92,6 +95,8 @@ Id Scene::duplicate(const Id &id, Id root) {
     copy(meshes);
     copy(spins);
     copy(motion);
+    copy(audioSources);
+    copy(audioListeners);
     copy(bodies);
     if (bodies.contains(dest)) { bodies.at(dest).idle = 0; bodies.at(dest).grounded = false; }
     copy(collisions);
@@ -246,6 +251,16 @@ std::string Scene::serialize() const {
                            {"acceleration", arr(m.acceleration)}, {"gravity", m.useGravity},
                            {"force", arr(m.force)}, {"impulse", arr(m.impulse)}};
         }
+        if (audioListeners.contains(i)) {
+            const auto &listener = audioListeners.at(i);
+            j["audioListener"] = {{"enabled", listener.enabled}, {"volume", listener.volume}};
+        }
+        if (audioSources.contains(i)) {
+            const auto &source = audioSources.at(i);
+            j["audioSource"] = {{"clip",source.clip},{"volume",source.volume},{"enabled",source.enabled},
+                {"spatial",source.spatial},{"loop",source.loop},{"playOnStart",source.playOnStart},
+                {"near",source.nearDistance},{"far",source.farDistance}};
+        }
         if (bodies.contains(i)) {
             const auto &b = bodies.at(i);
             j["rigidBody"] = {{"mode", int(b.mode)}, {"restitution", b.restitution},
@@ -378,6 +393,29 @@ Scene Scene::parse(std::string_view data) {
             s.motion[id] = {mass, vec(v.at("velocity")), vec(v.at("acceleration")), v.value("gravity", true)};
             if (v.contains("force")) s.motion[id].force = vec(v.at("force"));
             if (v.contains("impulse")) s.motion[id].impulse = vec(v.at("impulse"));
+        }
+        if (j.contains("audioListener")) {
+            const auto &data = j.at("audioListener");
+            auto &listener = s.audioListeners[id];
+            listener.enabled = data.value("enabled",true);
+            listener.volume = data.value("volume",1.f);
+            if (!(listener.volume >= 0 && listener.volume <= 1))
+                throw std::runtime_error("Invalid Audio Listener volume");
+        }
+        if (j.contains("audioSource")) {
+            const auto &data = j.at("audioSource");
+            auto &source = s.audioSources[id];
+            source.clip = data.value("clip",std::string{});
+            source.volume = data.value("volume",1.f);
+            source.enabled = data.value("enabled",true);
+            source.spatial = data.value("spatial",true);
+            source.loop = data.value("loop",false);
+            source.playOnStart = data.value("playOnStart",true);
+            source.nearDistance = data.value("near",1.f);
+            source.farDistance = data.value("far",25.f);
+            if (!(source.volume >= 0 && source.volume <= 1 && source.nearDistance >= 0 &&
+                  source.farDistance > source.nearDistance && source.farDistance <= 100000))
+                throw std::runtime_error("Invalid Audio Source volume or distances");
         }
         if (j.contains("rigidBody")) {
             auto &b = s.bodies[id];

@@ -100,6 +100,7 @@ void Editor::inspect() {
             v = float(x);
             commit(false);
         });
+        return box;
     };
     auto vector = [&](QString caption, Vec3 &v, double low = -100000, double step = .1) {
         layout->addWidget(label(caption, "muted"));
@@ -674,11 +675,77 @@ void Editor::inspect() {
         field("Camera motion blur", p.blur, 0, 2);
         field("Screen reflections", p.ssr, 0, 1);
     }
+    if (scene.audioListeners.contains(id)) {
+        if (playing) section("AUDIO LISTENER");
+        else section("AUDIO LISTENER", [this,id]{ scene.audioListeners.erase(id); });
+        auto &listener=scene.audioListeners.at(id);
+        auto line=row();
+        line->addWidget(label("Master volume","muted"));
+        number(line,listener.volume,0,1,.05);
+        auto enabled=new QCheckBox("Enabled");
+        enabled->setChecked(listener.enabled);
+        layout->addWidget(enabled);
+        connect(enabled,&QCheckBox::toggled,this,[this,id](bool value){
+            scene.audioListeners.at(id).enabled=value;
+            commit(false);
+        });
+    }
+    if (scene.audioSources.contains(id)) {
+        if (playing) section("AUDIO SOURCE");
+        else section("AUDIO SOURCE", [this,id]{ scene.audioSources.erase(id); });
+        auto &source=scene.audioSources.at(id);
+        auto clip=row();
+        clip->addWidget(label("WAV clip","muted"));
+        auto picker=new QComboBox;
+        picker->addItem("No clip",QString{});
+        auto directory=project.root()/"Assets/Audio";
+        if (fs::is_directory(directory) && !fs::is_symlink(directory))
+            for (const auto &item:fs::directory_iterator(directory))
+                if (item.is_regular_file() && !item.is_symlink() &&
+                    showPath(item.path().extension()).compare(".wav",Qt::CaseInsensitive)==0) {
+                    auto name=showPath(item.path().filename());
+                    picker->addItem(name,name);
+                }
+        auto index=picker->findData(q(source.clip));
+        if (index<0) {
+            picker->addItem("Missing / "+q(source.clip),q(source.clip));
+            index=picker->count()-1;
+        }
+        picker->setCurrentIndex(index);
+        picker->setEnabled(!playing);
+        clip->addWidget(picker,1);
+        connect(picker,&QComboBox::activated,this,[this,id,picker](int){
+            scene.audioSources.at(id).clip=picker->currentData().toString().toStdString();
+            commit(false);
+        });
+        auto numeric=[&](QString title,float &slot,double lo,double hi,double step){
+            auto line=row();
+            line->addWidget(label(title,"muted"));
+            return number(line,slot,lo,hi,step);
+        };
+        numeric("Volume",source.volume,0,1,.05);
+        auto near=numeric("Near distance",source.nearDistance,0,source.farDistance-.001,.1);
+        auto far=numeric("Far distance",source.farDistance,source.nearDistance+.001,100000,.5);
+        connect(near,&QDoubleSpinBox::valueChanged,far,[far](double value){far->setMinimum(value+.001);});
+        connect(far,&QDoubleSpinBox::valueChanged,near,[near](double value){near->setMaximum(value-.001);});
+        auto toggle=[&](QString title,bool &slot){
+            auto check=new QCheckBox(title);
+            check->setChecked(slot);
+            layout->addWidget(check);
+            connect(check,&QCheckBox::toggled,this,[this,&slot](bool value){ slot=value; commit(false); });
+        };
+        toggle("Enabled",source.enabled);
+        toggle("Spatial",source.spatial);
+        toggle("Loop",source.loop);
+        toggle("Play on start",source.playOnStart);
+    }
     QStringList choices;
     if (view->usesVulkan() && !scene.volumes.contains(id))
         choices << "Post Processing Volume";
     if (!playing) {
         choices << "DovScript";
+        if (!scene.audioSources.contains(id)) choices << "Audio Source";
+        if (!scene.audioListeners.contains(id)) choices << "Audio Listener";
         if (!scene.bodies.contains(id)) choices << "Rigid Body";
         if (!scene.motion.contains(id))
             choices << "Motion";
@@ -727,7 +794,11 @@ void Editor::inspect() {
                     guard(this, [&] { openScript(id); });
                     return;
                 }
-                if (k == "Rigid Body") {
+                if (k == "Audio Source")
+                    scene.audioSources.try_emplace(id);
+                else if (k == "Audio Listener")
+                    scene.audioListeners.try_emplace(id);
+                else if (k == "Rigid Body") {
                     scene.bodies.try_emplace(id);
                     scene.motion.try_emplace(id);
                     scene.collisions.try_emplace(id);

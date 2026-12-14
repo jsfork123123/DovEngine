@@ -3,6 +3,7 @@
 #include <DovEngine/Physics.hpp>
 #include <DovEngine/RHI.hpp>
 #include <DovEngine/Assets.hpp>
+#include <DovEngine/Audio.hpp>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <algorithm>
@@ -68,6 +69,8 @@ static int run(int argc, char **argv) {
         throw std::runtime_error("Scene needs an active Camera");
     Script::World world;
     world.start(scene, scripts);
+    Audio::Playback audio;
+    audio.start(scripts.parent_path() / "Audio");
     auto finish = [&] {
         world.stop(scene);
         return world.errors() ? 2 : 0;
@@ -178,8 +181,11 @@ static int run(int argc, char **argv) {
             keys.insert("DOWN");
         if (!scripted)
             Physics::setPosition(scene, *cam, t.position + glm::mat3(t.orientation()) * local * (dt * 4.f));
-        if (!paused)
+        audio.pause(paused);
+        if (!paused) {
             world.advance(scene, dt, keys, mouseDelta);
+            audio.update(scene);
+        }
         int w = 0, h = 0;
         if (!SDL_GetWindowSizeInPixels(window.get(), &w, &h))
             throw std::runtime_error(SDL_GetError());

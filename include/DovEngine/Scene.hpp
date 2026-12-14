@@ -65,6 +65,19 @@ struct Collision {
     bool trigger = false;
     unsigned layer = 0, mask = 65535;
 };
+struct AudioSource {
+    std::string clip;
+    float volume = 1, nearDistance = 1, farDistance = 25;
+    bool enabled = true, spatial = true, loop = false, playOnStart = true;
+};
+struct AudioListener {
+    float volume = 1;
+    bool enabled = true;
+};
+struct AudioCommand {
+    unsigned sequence = 0;
+    bool play = false;
+};
 struct Spin {
     Vec3 degrees{0, 45, 0};
 };
@@ -123,6 +136,9 @@ struct Scene {
     std::map<Id, Spin> spins;
     Vec3 gravity{0, -9.81f, 0};
     std::map<Id, Motion> motion;
+    std::map<Id, AudioSource> audioSources;
+    std::map<Id, AudioListener> audioListeners;
+    std::map<Id, AudioCommand> audioCommands; // Transient script commands, excluded from scene files.
     std::map<Id, RigidBody> bodies;
     std::map<Id, Collision> collisions;
     std::map<Id, Light> lights;
