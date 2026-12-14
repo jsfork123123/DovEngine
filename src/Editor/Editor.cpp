@@ -20,7 +20,8 @@ Editor::Editor(Project p, bool test) : project(p), scene(p.load()), testing(test
         } else
             fs::remove(cache());
     }
-    resize(1450, 900);
+    const auto available = QGuiApplication::primaryScreen()->availableGeometry().size();
+    resize(test ? QSize(1450, 900) : QSize(1450, 900).boundedTo(available - QSize(36, 64)));
     setWindowTitle(q(p.name) + "   /   DovEngine [*]");
     setWindowModified(saved != checkpoint);
     view = new Viewport(scene);
@@ -33,12 +34,15 @@ Editor::Editor(Project p, bool test) : project(p), scene(p.load()), testing(test
     auto viewportBar = new QWidget;
     viewportBar->setObjectName("viewportBar");
     auto top = new QHBoxLayout(viewportBar);
-    top->setContentsMargins(6, 3, 6, 3);
+    top->setContentsMargins(8, 3, 9, 3);
     top->setSpacing(5);
     layout->addWidget(viewportBar);
     tabs = new QTabBar;
     tabs->addTab("Scene");
     tabs->addTab("Game");
+    tabs->setAccessibleName("Viewport mode");
+    tabs->setDocumentMode(true);
+    tabs->setDrawBase(false);
     top->addWidget(tabs);
     top->addStretch();
     auto mode = [&](QString text, bool value, auto set) {
@@ -292,7 +296,16 @@ void Editor::toolbar() {
     auto icon = label("");
     icon->setPixmap(logo().pixmap(28, 28));
     tools->addWidget(icon);
-    tools->addWidget(label("DovEngine  " DOV_ENGINE_VERSION, "brand"));
+    auto identity = new QWidget;
+    auto identityLayout = new QVBoxLayout(identity);
+    identityLayout->setSpacing(0);
+    identityLayout->setContentsMargins(3, 0, 5, 0);
+    auto projectName = label(q(project.name), "fieldLabel");
+    projectName->setToolTip(showPath(project.file));
+    projectName->setText(projectName->fontMetrics().elidedText(q(project.name), Qt::ElideRight, 135));
+    identityLayout->addWidget(projectName);
+    identityLayout->addWidget(label("DovEngine " DOV_ENGINE_VERSION, "muted"));
+    tools->addWidget(identity);
     tools->addSeparator();
     auto group = new QActionGroup(this);
     int index = 0;
@@ -324,10 +337,14 @@ void Editor::toolbar() {
         tools->addWidget(w);
     };
     spacer();
-    tools->addWidget(playBtn = button("▶   Play", [this] { run(true); }, "primary"));
+    tools->addWidget(playBtn = button("Play", [this] { run(true); }, "primary"));
     tools->addWidget(pauseBtn = button("Pause", [this] { pause(); }));
     tools->addWidget(stepBtn = button("Step", [this] { step(); }));
-    tools->addWidget(stopBtn = button("■   Stop", [this] { run(false); }, "stop"));
+    tools->addWidget(stopBtn = button("Stop", [this] { run(false); }, "stop"));
+    playBtn->setIcon(controlIcon(Control::Play));
+    pauseBtn->setIcon(controlIcon(Control::Pause));
+    stepBtn->setIcon(controlIcon(Control::Step));
+    stopBtn->setIcon(controlIcon(Control::Stop));
     spacer();
     tools->addWidget(scriptButton = button("Script", [this] {
                          guard(this, [this] {
@@ -335,8 +352,13 @@ void Editor::toolbar() {
                          });
                      }));
     scriptButton->setToolTip("Create, attach or edit a DovScript on the selected object");
-    tools->addWidget(button("Focus", [this] { view->focusSelection(); }));
-    tools->addWidget(button("Save scene", [this] { guard(this, [this] { save(); }); }));
+    scriptButton->setIcon(controlIcon(Control::Code));
+    auto focus = button("Focus", [this] { view->focusSelection(); });
+    focus->setIcon(controlIcon(Control::Focus));
+    tools->addWidget(focus);
+    auto saveScene = button("Save scene", [this] { guard(this, [this] { save(); }); });
+    saveScene->setIcon(controlIcon(Control::Save));
+    tools->addWidget(saveScene);
 }
 void Editor::panels() {
     auto dock = [this](QString name, Qt::DockWidgetArea area, QWidget *body) {
@@ -348,12 +370,15 @@ void Editor::panels() {
         return d;
     };
     auto left = new QWidget;
+    left->setObjectName("panelBody");
     auto l = new QVBoxLayout(left);
     l->setContentsMargins(7, 8, 7, 5);
     auto row = new QHBoxLayout;
     l->addLayout(row);
     search = new QLineEdit;
     search->setPlaceholderText("Search objects");
+    search->setAccessibleName("Search hierarchy");
+    search->setClearButtonEnabled(true);
     row->addWidget(search);
     auto add = new QPushButton("+");
     add->setObjectName("primary");
@@ -402,7 +427,10 @@ void Editor::panels() {
     auto b = dock("Inspector", Qt::RightDockWidgetArea, inspector);
     resizeDocks({a, b}, {238, 315}, Qt::Horizontal);
     bottom = new QTabWidget;
+    bottom->setDocumentMode(true);
+    bottom->tabBar()->setDrawBase(false);
     auto browser = new QWidget;
+    browser->setObjectName("panelBody");
     auto flow = new QVBoxLayout(browser);
     flow->setContentsMargins(6, 5, 6, 5);
     auto bar = new QHBoxLayout;
@@ -436,6 +464,7 @@ void Editor::panels() {
     });
     bottom->addTab(browser, "Project");
     auto panel = new QWidget;
+    panel->setObjectName("panelBody");
     auto area = new QVBoxLayout(panel);
     area->setContentsMargins(6, 4, 6, 4);
     console = new QPlainTextEdit;
@@ -448,6 +477,8 @@ void Editor::panels() {
     area->addLayout(head);
     auto query = new QLineEdit;
     query->setPlaceholderText("Find in console");
+    query->setAccessibleName("Find in console");
+    query->setClearButtonEnabled(true);
     head->addWidget(query);
     connect(query, &QLineEdit::returnPressed, this, [this, query] {
         if (!console->find(query->text())) {

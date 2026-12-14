@@ -8,6 +8,8 @@ class Studio final : public QMainWindow {
     fs::path scripts;
     QListWidget *explorer;
     QTabWidget *tabs;
+    QStackedWidget *workspace;
+    QLabel *locationLabel;
     QListWidget *problems;
     QListWidget *debugOutput;
     QAction *debugAction;

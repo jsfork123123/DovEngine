@@ -67,7 +67,7 @@ class Canvas final : public QWidget {
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
-        p.fillRect(rect(), QColor("#101114"));
+        p.fillRect(rect(), QColor("#10151e"));
         p.setRenderHint(QPainter::Antialiasing);
         auto view = glm::rotate(Mat4(1), glm::radians(pitch), Vec3(1, 0, 0)) *
                     glm::rotate(Mat4(1), glm::radians(yaw), Vec3(0, 1, 0)) * glm::scale(Mat4(1), scale);

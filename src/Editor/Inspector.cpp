@@ -19,6 +19,7 @@ void Editor::inspect() {
         old->deleteLater();
     }
     auto content = new QWidget;
+    content->setObjectName("inspectorBody");
     auto layout = new QVBoxLayout(content);
     layout->setSpacing(9);
     layout->setContentsMargins(12, 13, 12, 12);
@@ -36,11 +37,21 @@ void Editor::inspect() {
         layout->addLayout(line);
         return line;
     };
-    auto title = row();
+    auto header = new QFrame;
+    header->setObjectName("surfaceCard");
+    auto title = new QHBoxLayout(header);
+    title->setContentsMargins(8, 7, 8, 7);
+    layout->addWidget(header);
+    auto type = scene.cameras.contains(id) ? "Camera" : scene.lights.contains(id) ? "Light" : "Cube";
+    auto glyph = label("");
+    glyph->setPixmap(objectIcon(type).pixmap(19, 19));
+    title->addWidget(glyph);
     auto active = new QCheckBox;
+    active->setAccessibleName("Object active");
     active->setChecked(o.active);
     title->addWidget(active);
     auto name = new QLineEdit(q(o.name));
+    name->setAccessibleName("Object name");
     title->addWidget(name, 1);
     connect(active, &QCheckBox::toggled, this, [this, id](bool state) {
         scene.at(id).active = state;

@@ -38,19 +38,62 @@ static QByteArray diskText(const fs::path &path) {
 }
 Studio::Studio(Project source) : project(std::move(source)), scripts(project.root() / "Assets/Scripts") {
     setWindowTitle(q(project.name) + " / DovStudio " DOV_ENGINE_VERSION);
-    resize(1150, 750);
     tabs = new QTabWidget;
     tabs->setTabsClosable(true);
     tabs->setMovable(true);
     tabs->setDocumentMode(true);
-    setCentralWidget(tabs);
+    tabs->tabBar()->setDrawBase(false);
+    const auto screen = QGuiApplication::primaryScreen()->availableGeometry().size();
+    resize(QSize(1150, 750).boundedTo(screen - QSize(36, 64)));
+    auto center = new QWidget;
+    auto layout = new QVBoxLayout(center);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    auto bar = new QWidget;
+    bar->setObjectName("workspaceBar");
+    auto commands = new QHBoxLayout(bar);
+    commands->setContentsMargins(11, 7, 10, 7);
+    commands->setSpacing(8);
+    auto mark = label("");
+    mark->setPixmap(logo().pixmap(27, 27));
+    commands->addWidget(mark);
+    commands->addWidget(label("DovStudio", "brand"));
+    locationLabel = label("Assets / Scripts", "muted");
+    locationLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    commands->addWidget(locationLabel, 1);
+    layout->addWidget(bar);
+    workspace = new QStackedWidget;
+    auto empty = label("Open a file from Project Scripts.", "muted");
+    empty->setAlignment(Qt::AlignCenter);
+    workspace->addWidget(empty);
+    workspace->addWidget(tabs);
+    layout->addWidget(workspace, 1);
+    setCentralWidget(center);
     auto panel = [this](const QString &title, Qt::DockWidgetArea area, QWidget *body) {
         auto dock = new QDockWidget(title, this);
         dock->setWidget(body);
         addDockWidget(area, dock);
     };
+    auto projectPanel = new QWidget;
+    projectPanel->setObjectName("panelBody");
+    auto projectLayout = new QVBoxLayout(projectPanel);
+    projectLayout->setContentsMargins(8, 8, 8, 7);
+    auto filter = new QLineEdit;
+    filter->setPlaceholderText("Filter scripts");
+    filter->setAccessibleName("Filter project scripts");
+    filter->setClearButtonEnabled(true);
+    projectLayout->addWidget(filter);
     explorer = new QListWidget;
-    panel("Project Scripts", Qt::LeftDockWidgetArea, explorer);
+    explorer->setAccessibleName("Project scripts");
+    explorer->setIconSize(QSize(16, 16));
+    projectLayout->addWidget(explorer, 1);
+    panel("Project Scripts", Qt::LeftDockWidgetArea, projectPanel);
+    auto applyFilter = [this, filter] {
+        for (int i = 0; i < explorer->count(); ++i)
+            explorer->item(i)->setHidden(
+                !explorer->item(i)->text().contains(filter->text(), Qt::CaseInsensitive));
+    };
+    connect(filter, &QLineEdit::textChanged, this, applyFilter);
     problems = new QListWidget;
     panel("Problems", Qt::BottomDockWidgetArea, problems);
     auto problemsDock = qobject_cast<QDockWidget *>(problems->parentWidget());
@@ -59,9 +102,18 @@ Studio::Studio(Project source) : project(std::move(source)), scripts(project.roo
     auto debugDock = qobject_cast<QDockWidget *>(debugOutput->parentWidget());
     tabifyDockWidget(problemsDock, debugDock);
     problemsDock->raise();
+    resizeDocks({problemsDock}, {150}, Qt::Vertical);
+    auto file = menuBar()->addMenu("&File");
+    auto edit = menuBar()->addMenu("&Edit");
     auto debug = menuBar()->addMenu("&Debug");
     debugAction = debug->addAction("Run Debug Check", QKeySequence("F6"), this,
                                    [this] { guard(this, [this] { runDebugCheck(); }); });
+    auto runCheck = button("Debug Check", [this] { debugAction->trigger(); }, "primary");
+    runCheck->setIcon(controlIcon(Control::Play));
+    runCheck->setToolTip("Run Debug Check (F6)");
+    connect(debugAction, &QAction::changed, runCheck,
+            [this, runCheck] { runCheck->setEnabled(debugAction->isEnabled()); });
+    commands->addWidget(runCheck);
     connect(debugOutput, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) {
         const auto file = item->data(Qt::UserRole).toString();
         if (file.isEmpty())
@@ -79,11 +131,17 @@ Studio::Studio(Project source) : project(std::move(source)), scripts(project.roo
             }
         });
     });
-    auto file = menuBar()->addMenu("&File");
-    file->addAction("&Save", QKeySequence::Save, this, [this] {
+    auto saveAction = file->addAction("&Save", QKeySequence::Save, this, [this] {
         if (auto page = current())
             guard(this, [this, page] { save(page); });
     });
+    auto saveButton = button("Save", [saveAction] { saveAction->trigger(); });
+    saveButton->setIcon(controlIcon(Control::Save));
+    saveButton->setToolTip("Save the current script (Ctrl+S)");
+    commands->insertWidget(commands->count() - 1, saveButton);
+    saveButton->setEnabled(false);
+    connect(tabs, &QTabWidget::currentChanged, saveButton,
+            [saveButton](int index) { saveButton->setEnabled(index >= 0); });
     file->addAction("Save All", QKeySequence("Ctrl+Shift+S"), this, [this] {
         guard(this, [this] {
             for (auto &[name, page] : documents)
@@ -92,9 +150,12 @@ Studio::Studio(Project source) : project(std::move(source)), scripts(project.roo
         });
     });
     file->addAction("Close Tab", QKeySequence("Ctrl+W"), this, [this] { closeTab(tabs->currentIndex()); });
-    file->addAction("Refresh Project Scripts", QKeySequence("F5"), this,
-                    [this] { guard(this, [this] { refresh(); }); });
-    auto edit = menuBar()->addMenu("&Edit");
+    file->addAction("Refresh Project Scripts", QKeySequence("F5"), this, [this, applyFilter] {
+        guard(this, [this, applyFilter] {
+            refresh();
+            applyFilter();
+        });
+    });
     edit->addAction("Find", QKeySequence::Find, this, [this] {
         auto page = current();
         if (!page)
@@ -179,7 +240,8 @@ void Studio::refresh() {
         return;
     for (const auto &entry : fs::directory_iterator(scripts))
         if (!entry.is_symlink() && entry.is_regular_file() && entry.path().extension() == ".dovscript")
-            explorer->addItem(showPath(entry.path().filename()));
+            explorer->addItem(
+                new QListWidgetItem(controlIcon(Control::Code), showPath(entry.path().filename())));
     explorer->sortItems();
 }
 void Studio::open(const QString &file) {
@@ -197,7 +259,10 @@ void Studio::open(const QString &file) {
     auto page = new ScriptPage;
     page->file = file;
     page->baseline = QByteArray::fromStdString(source);
-    page->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    page->setObjectName("code");
+    auto mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    mono.setPointSizeF(10.5);
+    page->setFont(mono);
     page->setLineWrapMode(QPlainTextEdit::NoWrap);
     page->setPlainText(QString::fromUtf8(page->baseline));
     page->document()->setModified(false);
@@ -229,6 +294,9 @@ void Studio::open(const QString &file) {
 void Studio::showProblems() {
     problems->clear();
     auto page = current();
+    workspace->setCurrentIndex(page ? 1 : 0);
+    locationLabel->setText(page ? "Assets / Scripts / " + page->file : "Assets / Scripts");
+    locationLabel->setToolTip(locationLabel->text());
     if (!page) {
         statusBar()->showMessage("Open a script from Project Scripts.");
         return;

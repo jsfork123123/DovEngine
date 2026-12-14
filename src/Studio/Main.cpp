@@ -54,6 +54,14 @@ int main(int argc, char **argv) {
             write(directory / "B.dovscript", "class Broken:");
             Studio studio(project);
             studio.verify();
+            if (args.value(2) == "--capture" && !args.value(3).isEmpty()) {
+                studio.open("A.dovscript");
+                studio.resize(1150, 750);
+                studio.show();
+                app.processEvents();
+                if (!studio.grab().save(args[3]))
+                    throw std::runtime_error("DovStudio screenshot failed");
+            }
             verifyDebugRun(project);
             return 0;
         }

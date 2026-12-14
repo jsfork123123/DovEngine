@@ -33,6 +33,8 @@ inline void guard(QWidget *parent, std::function<void()> fn) {
     }
 }
 void theme();
+enum class Control { Play, Pause, Stop, Step, Save, Code, Focus };
+QIcon controlIcon(Control glyph);
 QIcon logo();
 QIcon objectIcon(QString name);
 std::optional<Project> hub(QString capture = {});

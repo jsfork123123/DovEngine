@@ -7,7 +7,7 @@ QIcon logo() {
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor("#df344b"));
+    p.setBrush(QColor("#ec718c"));
     p.drawPolygon(QPolygonF{{10, 8},
                             {44, 8},
                             {72, 36},
@@ -19,7 +19,7 @@ QIcon logo() {
                             {53, 40},
                             {38, 25},
                             {24, 25}});
-    p.setBrush(QColor("#f5d7dc"));
+    p.setBrush(QColor("#fceaf0"));
     p.drawPolygon(QPolygonF{{11, 23}, {29, 40}, {11, 57}});
     return QIcon(img);
 }
@@ -28,7 +28,7 @@ QIcon objectIcon(QString type) {
     img.fill(Qt::transparent);
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor("#b5b5bc"), 2.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(QColor("#aebed6"), 2.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     if (type == "Light") {
         p.setPen(QPen(QColor("#ffc266"), 2.6));
         p.drawEllipse(QPoint(20, 20), 8, 8);
@@ -55,119 +55,60 @@ QIcon objectIcon(QString type) {
     }
     return QIcon(img);
 }
-void theme() {
-    QApplication::setStyle("Fusion");
-    QApplication::setWindowIcon(logo());
-    QPalette palette;
-    palette.setColor(QPalette::Window, QColor("#151515"));
-    palette.setColor(QPalette::WindowText, QColor("#f2f2f2"));
-    palette.setColor(QPalette::Base, QColor("#0d0d0d"));
-    palette.setColor(QPalette::AlternateBase, QColor("#191919"));
-    palette.setColor(QPalette::Text, QColor("#f2f2f2"));
-    palette.setColor(QPalette::Button, QColor("#252525"));
-    palette.setColor(QPalette::ButtonText, QColor("#f2f2f2"));
-    palette.setColor(QPalette::Highlight, QColor("#a91b30"));
-    palette.setColor(QPalette::HighlightedText, QColor("#ffffff"));
-    palette.setColor(QPalette::PlaceholderText, QColor("#a8a8a8"));
-    palette.setColor(QPalette::ToolTipBase, QColor("#222222"));
-    palette.setColor(QPalette::ToolTipText, QColor("#f2f2f2"));
-    palette.setColor(QPalette::Link, QColor("#ff8393"));
-    for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
-        palette.setColor(QPalette::Disabled, role, QColor("#858585"));
-    QApplication::setPalette(palette);
-    qApp->setStyleSheet(R"CSS(
-    QWidget {font-size:13px;color:#f2f2f2}
-    QWidget:disabled {color:#858585}
-    QMainWindow,QDialog {background:#151515}
-    QMainWindow::separator {background:#0d0d0d;width:5px;height:5px}
-    QMainWindow::separator:hover {background:#b91f35}
-    QDockWidget::title {font-weight:600;background:#202020;padding:9px 10px;color:#f0f0f0;border-left:3px solid #b91f35}
-    QToolBar {background:#191919;border:0;border-bottom:1px solid #333333;spacing:5px;padding:7px}
-    QToolBar::separator {width:1px;background:#383838;margin:4px}
-    QMenuBar {padding:3px;background:#101010}
-    QMenuBar::item {padding:5px 10px}
-    QMenuBar::item:selected,QMenu::item:selected {background:#a91b30;color:white}
-    QMenu {background:#202020;border:1px solid #3c3c3c;padding:5px}
-    QMenu::item {padding:7px 25px 7px 13px}
-    QMenu::separator {height:1px;background:#383838;margin:4px 8px}
-    QToolButton,QPushButton,QComboBox {border:1px solid #414141;background:#242424;border-radius:4px;padding:6px 10px}
-    QToolButton:hover,QPushButton:hover,QComboBox:hover {background:#333333;border-color:#626262}
-    QToolButton:pressed,QPushButton:pressed {background:#121212;border-color:#b91f35}
-    QToolButton:checked,QPushButton:checked {color:white;background:#7c1727;border-color:#d23a4e}
-    QPushButton#primary {color:white;background:#b91f35;font-weight:600;border-color:#d23a4e}
-    QPushButton#primary:hover {background:#c8273e}
-    QPushButton#primary:pressed {background:#861629}
-    QPushButton#stop {color:#ffb5bf;background:#34181d;border-color:#963246;font-weight:600}
-    QPushButton#stop:hover {background:#7c1727;color:white}
-    QPushButton:disabled,QToolButton:disabled,QComboBox:disabled,QPushButton#primary:disabled,QPushButton#stop:disabled {color:#858585;background:#1b1b1b;border-color:#333333}
-    QPushButton:focus,QToolButton:focus,QComboBox:focus {border:1px solid #ee6578}
-    QTreeWidget,QListWidget,QPlainTextEdit {background:#151515;border:none;outline:none}
-    QTreeWidget::item,QListWidget::item {border-radius:3px;padding:5px 3px}
-    QTreeWidget::item:hover,QListWidget::item:hover {background:#303030}
-    QTreeWidget::item:selected,QListWidget::item:selected {background:#a91b30;color:#ffffff}
-    QLineEdit,QDoubleSpinBox,QSpinBox {border:1px solid #414141;background:#0d0d0d;padding:5px;border-radius:4px;selection-background-color:#a91b30}
-    QLineEdit:focus,QDoubleSpinBox:focus,QSpinBox:focus {border:1px solid #e34a60}
-    QScrollArea {border:none;background:#151515}
-    QScrollBar:vertical {width:10px;background:#151515}
-    QScrollBar:horizontal {height:10px;background:#151515}
-    QScrollBar::handle:vertical,QScrollBar::handle:horizontal {background:#484848;border-radius:4px;min-height:20px;min-width:20px}
-    QScrollBar::handle:hover {background:#777777}
-    QScrollBar::sub-line,QScrollBar::add-line {height:0;width:0}
-    QScrollBar::add-page,QScrollBar::sub-page {background:transparent}
-    QTabWidget::pane {border:0}
-    QTabBar::tab {padding:9px 16px;color:#b8b8b8;border-bottom:2px solid transparent;background:#191919}
-    QTabBar::tab:hover {background:#292929}
-    QTabBar::tab:selected {border-bottom:2px solid #e13a51;color:#ffffff;background:#242424}
-    QLabel#title {font-size:25px;font-weight:700;color:#ffffff}
-    QLabel#muted {color:#b0b0b0;font-size:12px}
-    QLabel#brand {color:#ff7185;font-weight:700;padding:0 6px;font-size:15px}
-    QLabel#section {color:#f0b0ba;font-weight:600;font-size:12px;padding:9px 0 4px;border-top:1px solid #3a3a3a}
-    QStatusBar {background:#0d0d0d;border-top:1px solid #303030;padding:3px 6px}
-    QStatusBar::item {border:0}
-    QCheckBox::indicator {width:15px;height:15px}
-    QToolTip {color:#f2f2f2;background:#222222;border:1px solid #555555;padding:5px}
-    QPlainTextEdit#code {background:#0d0d0d;border:1px solid #383838;padding:10px;font-size:14px;color:#f2f2f2;selection-background-color:#a91b30}
-    QPlainTextEdit#console {background:#0d0d0d;color:#dedede;font-size:12px}
-    QWidget#viewportBar {background:#191919;border-bottom:1px solid #333333}
-    )CSS");
-}
 std::optional<Project> hub(QString capture) {
     QDialog d;
     d.setWindowTitle("DovHub");
-    d.resize(940, 550);
+    d.resize(990, 564);
     auto layout = new QVBoxLayout(&d);
-    layout->setContentsMargins(26, 22, 26, 24);
+    layout->setContentsMargins(25, 22, 25, 24);
     layout->setSpacing(18);
     auto bar = new QHBoxLayout;
+    bar->setSpacing(11);
     layout->addLayout(bar);
     auto icon = label("");
-    icon->setPixmap(logo().pixmap(38, 38));
+    icon->setPixmap(logo().pixmap(45, 45));
     bar->addWidget(icon);
-    bar->addWidget(label("DovHub", "title"));
-    bar->addSpacing(10);
-    bar->addWidget(label("Build without limits.", "muted"));
+    auto brand = new QVBoxLayout;
+    brand->setSpacing(0);
+    brand->addWidget(label("DovHub", "title"));
+    brand->addWidget(label("DovEngine " DOV_ENGINE_VERSION, "muted"));
+    bar->addLayout(brand);
     bar->addStretch();
-    bar->addWidget(label("DovEngine   " DOV_ENGINE_VERSION, "brand"));
     auto cols = new QHBoxLayout;
-    cols->setSpacing(25);
+    cols->setSpacing(15);
     layout->addLayout(cols, 1);
-    auto left = new QVBoxLayout;
-    cols->addLayout(left, 5);
-    left->setSpacing(10);
-    left->addWidget(label("RECENT PROJECTS", "section"));
+    auto card = [&](int stretch) {
+        auto body = new QFrame;
+        body->setObjectName("surfaceCard");
+        auto content = new QVBoxLayout(body);
+        content->setContentsMargins(15, 14, 15, 14);
+        content->setSpacing(9);
+        cols->addWidget(body, stretch);
+        return content;
+    };
+    auto left = card(6);
+    left->addWidget(label("Recent projects", "panelTitle"));
+    auto search = new QLineEdit;
+    search->setPlaceholderText("Search by name or location");
+    search->setAccessibleName("Search recent projects");
+    search->setClearButtonEnabled(true);
+    left->addWidget(search);
+    auto projects = new QStackedWidget;
+    left->addWidget(projects, 1);
     auto list = new QListWidget;
-    list->setWordWrap(true);
-    left->addWidget(list, 1);
-    auto empty = label("Open a .dovproject file or create a project.\n\nFor a first look, try Sky Pilot.",
-                       "muted");
+    list->setObjectName("recentProjects");
+    list->setAccessibleName("Recent projects");
+    list->setIconSize(QSize(21, 21));
+    auto empty = label("", "muted");
+    empty->setWordWrap(true);
     empty->setAlignment(Qt::AlignCenter);
-    left->addWidget(empty, 1);
+    projects->addWidget(list);
+    projects->addWidget(empty);
     QSettings settings;
     QStringList recent = settings.value("recent").toStringList();
     auto refresh = [&]() {
+        auto previous = list->currentItem() ? list->currentItem()->data(Qt::UserRole).toString() : QString{};
         list->clear();
-        list->setVisible(!recent.empty());
-        empty->setVisible(recent.empty());
         for (auto &path : recent) {
             QString name = QFileInfo(path).baseName();
             try {
@@ -175,15 +116,25 @@ std::optional<Project> hub(QString capture) {
             } catch (...) {
                 name += " (unavailable)";
             }
+            if (!search->text().isEmpty() && !name.contains(search->text(), Qt::CaseInsensitive) &&
+                !path.contains(search->text(), Qt::CaseInsensitive))
+                continue;
             auto row = new QListWidgetItem(
                 objectIcon("Group"),
-                name + "\n" + QFontMetrics(list->font()).elidedText(path, Qt::ElideMiddle, 315), list);
+                name + "\n" + QFontMetrics(list->font()).elidedText(path, Qt::ElideMiddle, 310), list);
+            row->setData(Qt::UserRole, path);
+            if (path == previous)
+                list->setCurrentItem(row);
             row->setToolTip(path);
             row->setSizeHint({300, 51});
         }
-        if (list->count())
+        if (list->count() && !list->currentItem())
             list->setCurrentRow(0);
+        empty->setText(recent.isEmpty() ? "Open a project or create one to get started."
+                                        : "No projects match your search.");
+        projects->setCurrentWidget(list->count() ? static_cast<QWidget *>(list) : empty);
     };
+    QObject::connect(search, &QLineEdit::textChanged, &d, refresh);
     refresh();
     std::optional<Project> result;
     auto accept = [&](Project p) {
@@ -199,7 +150,9 @@ std::optional<Project> hub(QString capture) {
         if (!path.isEmpty())
             guard(&d, [&] { accept(Project::open(pathOf(path))); });
     };
-    auto current = [&]() { return recent.value(list->currentRow()); };
+    auto current = [&]() {
+        return list->currentItem() ? list->currentItem()->data(Qt::UserRole).toString() : QString{};
+    };
     QObject::connect(list, &QListWidget::itemDoubleClicked, &d, [&] { open(current()); });
     auto ops = new QHBoxLayout;
     left->addLayout(ops);
@@ -227,7 +180,7 @@ std::optional<Project> hub(QString capture) {
     ops->addWidget(duplicate);
     auto forget = button("Remove", [&] {
         if (list->currentRow() >= 0) {
-            recent.removeAt(list->currentRow());
+            recent.removeAll(current());
             settings.setValue("recent", recent);
             refresh();
         }
@@ -241,15 +194,19 @@ std::optional<Project> hub(QString capture) {
     }));
     openRow->addWidget(button("Import Project…", [&] {
         guard(&d, [&] {
-            auto file = QFileDialog::getOpenFileName(&d, "Import project", {}, "Dov project package (*.dovpack)");
-            if (file.isEmpty()) return;
+            auto file =
+                QFileDialog::getOpenFileName(&d, "Import project", {}, "Dov project package (*.dovpack)");
+            if (file.isEmpty())
+                return;
             auto folder = QFileDialog::getExistingDirectory(&d, "Select a parent folder for the new project");
-            if (folder.isEmpty()) return;
+            if (folder.isEmpty())
+                return;
             auto base = QFileInfo(file).completeBaseName();
-            if (base.isEmpty() || base.startsWith('.')) base = "Imported";
+            if (base.isEmpty() || base.startsWith('.'))
+                base = "Imported";
             auto dest = pathOf(folder) / pathOf(base);
-            for (int i=2; fs::exists(dest); ++i)
-                dest = pathOf(folder) / pathOf(base+"-"+QString::number(i));
+            for (int i = 2; fs::exists(dest); ++i)
+                dest = pathOf(folder) / pathOf(base + "-" + QString::number(i));
             accept(unpackProject(pathOf(file), dest));
         });
     }));
@@ -261,34 +218,36 @@ std::optional<Project> hub(QString capture) {
     };
     enable(list->currentRow());
     QObject::connect(list, &QListWidget::currentRowChanged, &d, enable);
-    auto right = new QVBoxLayout;
-    cols->addLayout(right, 4);
-    right->setSpacing(10);
-    right->addWidget(label("NEW PROJECT", "section"));
+    auto right = card(5);
+    right->addWidget(label("New project", "panelTitle"));
+    right->addWidget(label("Project name", "fieldLabel"));
     auto name = new QLineEdit("MyGame");
+    name->setAccessibleName("Project name");
     right->addWidget(name);
+    right->addWidget(label("Location", "fieldLabel"));
     auto row = new QHBoxLayout;
     right->addLayout(row);
     auto path =
         new QLineEdit(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/DovProjects");
-    row->addWidget(path);
-    row->addWidget(button("…", [&] {
+    path->setAccessibleName("Project location");
+    row->addWidget(path, 1);
+    row->addWidget(button("Choose…", [&] {
         auto dir = QFileDialog::getExistingDirectory(&d, "Project location", path->text());
         if (!dir.isEmpty())
             path->setText(dir);
     }));
     auto templ = new QComboBox;
-    templ->addItems({"Sky Pilot", "Beacon Island", "Core Demo", "Empty 3D", "Empty 2D", "First Person Shooter", "Physics Lab", "Audio Lab"});
-    right->addWidget(label("Template", "muted"));
+    templ->addItems({"Sky Pilot", "Beacon Island", "Core Demo", "Empty 3D", "Empty 2D",
+                     "First Person Shooter", "Physics Lab", "Audio Lab"});
+    templ->setAccessibleName("Project template");
+    right->addWidget(label("Template", "fieldLabel"));
     right->addWidget(templ);
-    auto api = new QComboBox;
-    api->addItems({"Vulkan"});
-    right->addWidget(label("Graphics API", "muted"));
-    right->addWidget(api);
     auto profile = new QComboBox;
     profile->addItems({"Standard", "Lightweight"});
-    right->addWidget(label("Viewport profile", "muted"));
+    profile->setAccessibleName("Viewport profile");
+    right->addWidget(label("Viewport profile", "fieldLabel"));
     right->addWidget(profile);
+    right->addWidget(label("Graphics API   Vulkan", "muted"));
     right->addStretch();
     right->addWidget(button(
         "Create project",
@@ -297,7 +256,7 @@ std::optional<Project> hub(QString capture) {
                 if (path->text().isEmpty())
                     throw std::runtime_error("Choose a folder");
                 accept(Project::create(pathOf(path->text()), name->text().trimmed().toStdString(),
-                                       templ->currentText().toStdString(), api->currentText().toStdString(),
+                                       templ->currentText().toStdString(), "Vulkan",
                                        profile->currentText().toStdString()));
             });
         },

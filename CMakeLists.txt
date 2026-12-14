@@ -114,7 +114,7 @@ if(DOV_EDITOR)
     add_library(DovViewport src/Editor/Viewport.cpp)
     target_link_libraries(DovViewport PUBLIC Qt6::Widgets DovRenderer DovHub)
 
-    add_library(DovUI src/Editor/UI.cpp src/Hub/Package.cpp)
+    add_library(DovUI src/Editor/Appearance.cpp src/Editor/UI.cpp src/Hub/Package.cpp)
     target_link_libraries(DovUI PUBLIC Qt6::Widgets DovHub DovScript)
 
     add_library(DovWorkspace src/Editor/Hitboxes.cpp src/Editor/Graphics.cpp src/Editor/Editor.cpp src/Editor/Inspector.cpp src/Editor/ScriptEditor.cpp)

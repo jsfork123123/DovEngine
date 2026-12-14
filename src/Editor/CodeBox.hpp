@@ -48,13 +48,13 @@ class CodeBox : public QPlainTextEdit {
         if (obj != margin || event->type() != QEvent::Paint)
             return QPlainTextEdit::eventFilter(obj, event);
         QPainter p(margin);
-        p.fillRect(margin->rect(), QColor("#18181c"));
+        p.fillRect(margin->rect(), QColor("#171d28"));
         p.setFont(font());
         for (auto b = firstVisibleBlock(); b.isValid(); b = b.next()) {
             int y = qRound(blockBoundingGeometry(b).translated(contentOffset()).top());
             if (y > height())
                 break;
-            p.setPen(b == textCursor().block() ? QColor("#ff646c") : QColor("#9999a4"));
+            p.setPen(b == textCursor().block() ? QColor("#ffa0b2") : QColor("#93a0b7"));
             p.drawText(0, y, 48, fontMetrics().height(), Qt::AlignRight,
                        QString::number(b.blockNumber() + 1));
         }
