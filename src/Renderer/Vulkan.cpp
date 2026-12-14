@@ -665,78 +665,128 @@ class Vulkan final : public DovRHI {
         VK_OK(vkEnumeratePhysicalDevices(instance, &count, nullptr));
         std::vector<VkPhysicalDevice> devices(count);
         VK_OK(vkEnumeratePhysicalDevices(instance, &count, devices.data()));
-        int best = -1;
+        // Validate each adapter before ranking it. A broken or incompatible
+        // ICD must not prevent another available adapter from being tried.
+        struct Candidate {
+            VkPhysicalDevice gpu;
+            VkPhysicalDeviceProperties props;
+            uint32_t family, timestampBits;
+            VkFormat format;
+            VkColorSpaceKHR space;
+            int rank;
+        };
+        std::vector<Candidate> candidates;
+        devices.resize(count);
         for (auto g : devices) {
             VkPhysicalDeviceProperties props{};
             vkGetPhysicalDeviceProperties(g, &props);
-            int rank = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 3
-                       : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
-                                                                                    : 1;
+            int rank = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3
+                       : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
+            VkFormat candidateFormat = VK_FORMAT_R8G8B8A8_UNORM;
+            VkColorSpaceKHR candidateSpace{};
             if (surface) {
                 uint32_t num = 0;
-                VK_OK(vkEnumerateDeviceExtensionProperties(g, nullptr, &num, nullptr));
+                if (vkEnumerateDeviceExtensionProperties(g, nullptr, &num, nullptr) != VK_SUCCESS || !num)
+                    continue;
                 std::vector<VkExtensionProperties> exts(num);
-                VK_OK(vkEnumerateDeviceExtensionProperties(g, nullptr, &num, exts.data()));
+                if (vkEnumerateDeviceExtensionProperties(g, nullptr, &num, exts.data()) != VK_SUCCESS)
+                    continue;
+                exts.resize(num);
                 if (std::none_of(exts.begin(), exts.end(), [](auto &x) {
                         return !std::strcmp(x.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
                     }))
+                    continue;
+                VkSurfaceCapabilitiesKHR caps{};
+                if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g, surface, &caps) != VK_SUCCESS ||
+                    !(caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT))
+                    continue;
+                uint32_t n = 0;
+                if (vkGetPhysicalDeviceSurfaceFormatsKHR(g, surface, &n, nullptr) != VK_SUCCESS || !n)
+                    continue;
+                std::vector<VkSurfaceFormatKHR> formats(n);
+                if (vkGetPhysicalDeviceSurfaceFormatsKHR(g, surface, &n, formats.data()) != VK_SUCCESS)
+                    continue;
+                formats.resize(n);
+                auto it = std::find_if(formats.begin(), formats.end(), [](auto &v) {
+                    return v.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR &&
+                           (v.format == VK_FORMAT_B8G8R8A8_UNORM || v.format == VK_FORMAT_R8G8B8A8_UNORM ||
+                            v.format == VK_FORMAT_UNDEFINED);
+                });
+                if (it == formats.end())
+                    continue;
+                candidateFormat = it->format == VK_FORMAT_UNDEFINED ? VK_FORMAT_B8G8R8A8_UNORM : it->format;
+                candidateSpace = it->colorSpace;
+                uint32_t modes = 0;
+                if (vkGetPhysicalDeviceSurfacePresentModesKHR(g, surface, &modes, nullptr) != VK_SUCCESS || !modes)
+                    continue;
+            }
+            VkFormatProperties depth{};
+            vkGetPhysicalDeviceFormatProperties(g, VK_FORMAT_D32_SFLOAT, &depth);
+            if (!(depth.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
+                vkGetPhysicalDeviceFormatProperties(g, VK_FORMAT_D16_UNORM, &depth);
+                if (!(depth.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))
                     continue;
             }
             uint32_t n = 0;
             vkGetPhysicalDeviceQueueFamilyProperties(g, &n, nullptr);
             std::vector<VkQueueFamilyProperties> families(n);
             vkGetPhysicalDeviceQueueFamilyProperties(g, &n, families.data());
-            for (uint32_t i = 0; i < n; ++i)
-                if ((families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && rank > best) {
-                    if (surface) {
-                        VkBool32 supported{};
-                        VK_OK(vkGetPhysicalDeviceSurfaceSupportKHR(g, i, surface, &supported));
-                        if (!supported)
-                            continue;
-                    }
-                    best = rank;
-                    gpu = g;
-                    family = i;
-                    timestampBits = families[i].timestampValidBits;
-                    info = std::string("Vulkan / ") + props.deviceName;
+            for (uint32_t i = 0; i < n; ++i) {
+                if (!families[i].queueCount || !(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT))
+                    continue;
+                if (surface) {
+                    VkBool32 supported{};
+                    if (vkGetPhysicalDeviceSurfaceSupportKHR(g, i, surface, &supported) != VK_SUCCESS || !supported)
+                        continue;
                 }
+                candidates.push_back({g, props, i, families[i].timestampValidBits,
+                                      candidateFormat, candidateSpace, rank});
+                break;
+            }
         }
-        if (!gpu)
-            throw std::runtime_error("No Vulkan graphics queue");
-        float priority = 1;
-        VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
-        q.queueFamilyIndex = family;
-        q.queueCount = 1;
-        q.pQueuePriorities = &priority;
-        VkDeviceCreateInfo d{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
-        VkPhysicalDeviceFeatures available{};
-        vkGetPhysicalDeviceFeatures(gpu, &available);
-        vkGetPhysicalDeviceProperties(gpu, &properties);
-        enabled.samplerAnisotropy = available.samplerAnisotropy;
-        enabled.textureCompressionBC = available.textureCompressionBC;
-        d.pEnabledFeatures = &enabled;
-        d.queueCreateInfoCount = 1;
-        d.pQueueCreateInfos = &q;
-        const char *extension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
-        if (surface) {
-            d.enabledExtensionCount = 1;
-            d.ppEnabledExtensionNames = &extension;
-            uint32_t n{};
-            VK_OK(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &n, nullptr));
-            std::vector<VkSurfaceFormatKHR> formats(n);
-            VK_OK(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &n, formats.data()));
-            auto it = std::find_if(formats.begin(), formats.end(), [](auto &v) {
-                return v.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR &&
-                       (v.format == VK_FORMAT_B8G8R8A8_UNORM || v.format == VK_FORMAT_R8G8B8A8_UNORM ||
-                        v.format == VK_FORMAT_UNDEFINED);
-            });
-            if (it == formats.end())
-                throw std::runtime_error("No compatible UNORM surface");
-            format = it->format == VK_FORMAT_UNDEFINED ? VK_FORMAT_B8G8R8A8_UNORM : it->format;
-            space = it->colorSpace;
-            info += " / swapchain";
+        std::stable_sort(candidates.begin(), candidates.end(),
+                         [](const auto &a, const auto &b) { return a.rank > b.rank; });
+        std::string failures;
+        for (const auto &candidate : candidates) {
+            float priority = 1;
+            VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+            q.queueFamilyIndex = candidate.family;
+            q.queueCount = 1;
+            q.pQueuePriorities = &priority;
+            VkDeviceCreateInfo d{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+            VkPhysicalDeviceFeatures available{}, requested{};
+            vkGetPhysicalDeviceFeatures(candidate.gpu, &available);
+            requested.samplerAnisotropy = available.samplerAnisotropy;
+            requested.textureCompressionBC = available.textureCompressionBC;
+            d.pEnabledFeatures = &requested;
+            d.queueCreateInfoCount = 1;
+            d.pQueueCreateInfos = &q;
+            const char *extension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+            if (surface) {
+                d.enabledExtensionCount = 1;
+                d.ppEnabledExtensionNames = &extension;
+            }
+            VkDevice next{};
+            const auto result = vkCreateDevice(candidate.gpu, &d, nullptr, &next);
+            if (result != VK_SUCCESS) {
+                failures += std::string(" / ") + candidate.props.deviceName + ": " + std::to_string(int(result));
+                continue;
+            }
+            dev = next;
+            gpu = candidate.gpu;
+            properties = candidate.props;
+            family = candidate.family;
+            timestampBits = candidate.timestampBits;
+            enabled = requested;
+            format = candidate.format;
+            space = candidate.space;
+            info = std::string("Vulkan / ") + candidate.props.deviceName;
+            if (surface)
+                info += " / swapchain";
+            break;
         }
-        VK_OK(vkCreateDevice(gpu, &d, nullptr, &dev));
+        if (!dev)
+            throw std::runtime_error("No compatible Vulkan graphics/presentation device" + failures);
         vkGetDeviceQueue(dev, family, 0, &queue);
         VkCommandPoolCreateInfo p{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
         p.queueFamilyIndex = family;
