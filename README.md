@@ -1,4 +1,6 @@
-# DovEngine 0.2.21 · Vulkan development build
+# DovEngine 0.2.21 · Pre-release
+
+Development preview. Windows hardware testing is pending. DovEngine 3.0.0 remains the first official release.
 
 [Portable games, project packages and DovScript helper methods](docs/DovScript.md)
 

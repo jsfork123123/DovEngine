@@ -1,0 +1,20 @@
+name: DovEngine 0.2.21 pre-release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/prerelease-0.2.21.yml']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'jsfork123123/DovEngine' && github.event.before == '44e7db596677cb6ff95670c1d0473525e4801c16'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish source pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.2.21-pre --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "DovEngine 0.2.21 Pre-release" \
+            --notes "Development preview with portable game builds, editable project packages and DovScript helper methods. 38 automated tests passed on Linux with software Vulkan. Windows x64 cross-build verified statically. Physical GPU testing on Windows is pending. Source archives only. The first official release remains 3.0.0."
