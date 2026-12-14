@@ -136,7 +136,7 @@ jobs:
           $env:PATH = "$env:QT_ROOT_DIR/bin;$PWD/out/windows-x64/vcpkg_installed/x64-windows/bin;$env:PATH"
           $env:QT_PLUGIN_PATH = "$env:QT_ROOT_DIR/plugins"
           $env:QT_QPA_PLATFORM = "offscreen"
-          ctest --preset windows-x64 -R '^Hub_create_reopen_remove$' --no-tests=error
+          ctest --preset windows-x64 -R '^(Hub_create_reopen_remove|DovStudio_tabs)$' --no-tests=error
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package Windows x64
@@ -145,12 +145,15 @@ jobs:
           $bin = 'out/windows-x64/bin/Release'
           $deps = 'out/windows-x64/vcpkg_installed/x64-windows'
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item "$bin/DovEditor.exe", "$bin/DovRuntime.exe" dist
+          Copy-Item "$bin/DovEditor.exe", "$bin/DovRuntime.exe", "$bin/DovStudio.exe" dist
           Get-ChildItem "$bin/*.dll", "$deps/bin/*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination dist -Force
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-translations dist/DovEditor.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path 'dist/platforms/qwindows.dll')) { throw 'Qt Windows plugin not found' }
           Copy-Item examples, docs, README.md dist -Recurse -Force
+
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-translations dist/DovStudio.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4

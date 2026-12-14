@@ -2,7 +2,7 @@
 #include <QtWidgets>
 #include <DovEngine/Script.hpp>
 namespace Dov {
-class CodeBox final : public QPlainTextEdit {
+class CodeBox : public QPlainTextEdit {
     QWidget *margin = new QWidget(this);
     QCompleter *completion = new QCompleter(this);
     QStringListModel *words = new QStringListModel(completion);
