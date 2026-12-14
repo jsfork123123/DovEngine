@@ -104,6 +104,8 @@ const std::map<std::string, Binary> binary = {
     {"<", {4, Op::Less}}, {"<=", {4, Op::LessEq}},  {">", {4, Op::Greater}},  {">=", {4, Op::GreaterEq}},
     {"+", {5, Op::Add}},  {"-", {5, Op::Subtract}}, {"*", {6, Op::Multiply}}, {"/", {6, Op::Divide}}};
 const std::map<std::string, std::pair<int, Op>> functions = {
+    {"Scene.self", {0, Op::Self}}, {"Math.random", {0, Op::Random}},
+    {"Scene.position", {1, Op::WorldPosition}}, {"Scene.forward", {1, Op::WorldForward}},
     {"Vector3", {3, Op::Vec}},  {"Math.sin", {1, Op::Sin}},    {"Math.cos", {1, Op::Cos}},
     {"Math.abs", {1, Op::Abs}}, {"Math.sqrt", {1, Op::Sqrt}},  {"Math.min", {2, Op::Min}},
     {"Math.max", {2, Op::Max}}, {"Math.clamp", {3, Op::Clamp}},
@@ -195,6 +197,26 @@ class Compiler {
                 .text = key;
             return Num;
         }
+        if (name == "Scene.find" || name == "State.get") {
+            auto key = t.literal();
+            if (name == "State.get") {
+                t.expect(",");
+                if (expr(t, 1, depth+1) != Num) t.fail("Expected numeric key");
+            }
+            t.expect(")");
+            emitOp(name == "Scene.find" ? Op::Find : Op::GetValue, t).text = key;
+            return Num;
+        }
+        if (name == "Physics.raycast") {
+            for (int i=0; i<4; ++i) {
+                if (i) t.expect(",");
+                if (expr(t, 1, depth+1) != (i < 2 ? Vec : Num))
+                    t.fail("Expected origin, direction, distance and ignored object");
+            }
+            t.expect(")");
+            emitOp(Op::Raycast,t);
+            return Num;
+        }
         if (!functions.contains(name))
             t.fail("Unknown function '" + name + "'");
         auto [count, op] = functions.at(name);
@@ -207,7 +229,7 @@ class Compiler {
         }
         t.expect(")");
         emitOp(op, t);
-        return op == Op::Vec || op == Op::VecNormalize || op == Op::VecCross ? Vec : Num;
+        return op == Op::WorldPosition || op == Op::WorldForward || op == Op::Vec || op == Op::VecNormalize || op == Op::VecCross ? Vec : Num;
     }
     Type combine(Cursor &t, Type a, Op op, Type b) {
         if (op == Op::Add || op == Op::Subtract) {
@@ -269,6 +291,21 @@ class Compiler {
             if (t.take("return"))
                 emitOp(Op::Return, t);
             else if (t.take("pass")) {
+            } else if (t.take("Input.capture")) {
+                t.expect("(");
+                if (expr(t) != Num) t.fail("Expected a boolean");
+                t.expect(")");
+                emitOp(Op::Capture, t);
+            } else if (t.peek()=="State.set" || t.peek()=="HUD.text") {
+                bool hud=t.next()=="HUD.text";
+                t.expect("(");
+                auto key=t.literal();
+                for(int j=0;j<(hud?5:2);++j){
+                    t.expect(",");
+                    if(expr(t)!=(j==3?Vec:Num)) t.fail("Invalid argument type");
+                }
+                t.expect(")");
+                emitOp(hud?Op::Hud:Op::SetValue,t).text=key;
             } else if (t.take("Debug.log")) {
                 t.expect("(");
                 if (t.quoted()) {

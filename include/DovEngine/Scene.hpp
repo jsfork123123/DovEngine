@@ -87,7 +87,16 @@ struct Atmosphere {
     bool sync=false;
     float phase=0;
 };
+struct HudLine {
+    std::string text;
+    float x, y, size;
+    Vec3 color;
+};
 struct Scene {
+    // Play-session data only. Cleared on stop and excluded from scene files.
+    std::vector<HudLine> hud;
+    bool captureMouse = false;
+    std::map<std::pair<std::string, int>, float> values;
     Atmosphere air;
     std::map<Id,PostSettings> volumes;
     PostSettings post;

@@ -146,7 +146,7 @@ std::optional<Project> hub(QString capture) {
     bar->addSpacing(10);
     bar->addWidget(label("Build without limits.", "muted"));
     bar->addStretch();
-    bar->addWidget(label("DovEngine   0.2.19", "brand"));
+    bar->addWidget(label("DovEngine   0.2.20", "brand"));
     auto cols = new QHBoxLayout;
     cols->setSpacing(25);
     layout->addLayout(cols, 1);
@@ -263,7 +263,7 @@ std::optional<Project> hub(QString capture) {
             path->setText(dir);
     }));
     auto templ = new QComboBox;
-    templ->addItems({"Sky Pilot", "Beacon Island", "Core Demo", "Empty 3D", "Empty 2D"});
+    templ->addItems({"Sky Pilot", "Beacon Island", "Core Demo", "Empty 3D", "Empty 2D", "First Person Shooter"});
     right->addWidget(label("Template", "muted"));
     right->addWidget(templ);
     auto api = new QComboBox;

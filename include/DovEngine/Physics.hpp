@@ -3,6 +3,8 @@
 namespace Dov::Physics {
 inline constexpr double fixedStep = 1.0 / 60.0;
 void step(Scene &scene);
+struct RayHit { Id id; float distance; };
+std::optional<RayHit> raycast(const Scene &scene, Vec3 origin, Vec3 direction, float distance, const Id &ignore = {});
 struct Aabb {
     Vec3 min, max;
 };

@@ -47,6 +47,7 @@ enum class Op {
     VecCross,
     Text,
     Print,
+    Raycast, Random, Find, Self, WorldPosition, WorldForward, GetValue, SetValue, Hud, Capture,
     PrintVec
 };
 enum Builtin {

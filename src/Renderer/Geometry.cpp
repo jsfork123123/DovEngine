@@ -1,3 +1,4 @@
+#include "Hud.hpp"
 #include <DovEngine/RHI.hpp>
 #include <DovEngine/Assets.hpp>
 #include <glm/gtc/constants.hpp>
@@ -384,6 +385,8 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
             f.vertices.push_back({ray, {cam.hour, cam.clouds, 0}, p, {}, {}, {-2, 0}});
         }
     }
+    if (!grid)
+        for (const auto &line : s.hud) drawHud(f, line, aspect);
     return f;
 }
 std::optional<Id> pick(const Scene &s, const Mat4 &vp, glm::vec2 ndc) {

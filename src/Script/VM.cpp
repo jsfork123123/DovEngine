@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <sstream>
+#include <random>
 namespace Dov::Script {
 fs::path location(const fs::path &directory, const std::string &filename) {
     auto part = utf8Path(filename);
@@ -55,7 +56,22 @@ struct Context {
     const Keys &previous;
     float dt, elapsed;
     glm::vec2 mouse;
+    std::mt19937 &rng;
     int line{};
+    int handle(const Id &id) const {
+        for (size_t i=0;i<scene.objects.size();++i)
+            if (scene.objects[i].id==id) return int(i)+1;
+        return 0;
+    }
+    int integer(float v) const {
+        if (!(std::abs(v)<=1.e7f) || std::trunc(v)!=v) error("Expected integer key");
+        return int(v);
+    }
+    const Id &object(float v) const {
+        int key=integer(v);
+        if (key<1 || size_t(key)>scene.objects.size()) error("Invalid scene handle");
+        return scene.objects[key-1].id;
+    }
     bool held(const std::string &k) const { return keys.contains(k); }
     [[noreturn]] void error(const std::string &text) const { throw Diagnostic(line, text); }
     Motion &localMotion() {
@@ -254,6 +270,54 @@ struct Context {
             if (--remaining <= 0)
                 error("Instruction limit reached. Check the loop condition.");
             switch (op.op) {
+            case Op::Self: num(float(handle(self.id))); break;
+            case Op::Random: num(std::generate_canonical<float,24>(rng)); break;
+            case Op::Capture: scene.captureMouse=pop().x!=0; break;
+            case Op::Find: {
+                int index=0;
+                for (auto &obj:scene.objects)
+                    if (obj.name==op.text) {index=handle(obj.id); break;}
+                num(float(index));
+                break;
+            }
+            case Op::WorldPosition:
+            case Op::WorldForward: {
+                auto m=scene.world(object(pop().x));
+                stack.push_back(op.op==Op::WorldPosition ? Vec3(m[3]) : glm::normalize(-Vec3(m[2])));
+                break;
+            }
+            case Op::Raycast: {
+                float ignore=pop().x, distance=pop().x;
+                auto direction=pop(), origin=pop();
+                auto hit=Physics::raycast(scene,origin,direction,distance,ignore==0?Id{}:object(ignore));
+                num(hit ? float(handle(hit->id)) : 0.f);
+                break;
+            }
+            case Op::GetValue: {
+                auto it=scene.values.find({op.text,integer(pop().x)});
+                num(it==scene.values.end()?0.f:it->second);
+                break;
+            }
+            case Op::SetValue: {
+                float value=pop().x;
+                auto key=std::make_pair(op.text,integer(pop().x));
+                if (!std::isfinite(value) || (scene.values.size()>=4096 && !scene.values.contains(key)))
+                    error("Invalid state value or too many keys");
+                scene.values[key]=value;
+                break;
+            }
+            case Op::Hud: {
+                float number=pop().x;
+                Vec3 color=pop();
+                float size=pop().x,y=pop().x,x=pop().x;
+                if (scene.hud.size()>=128 || !(size>0 && size<=.5f && std::abs(x)<=2 && std::abs(y)<=2))
+                    error("Invalid HUD layout");
+                auto text=op.text.substr(0,100);
+                if (auto pos=text.find("{}");pos!=text.npos)
+                    text.replace(pos,2,std::to_string(int(glm::clamp(number,-1.e7f,1.e7f))));
+                scene.hud.push_back({text,x,y,size,glm::clamp(color,Vec3(0),Vec3(1))});
+                break;
+            }
             case Op::Load:
                 stack.push_back(fetch(op.variable));
                 break;
@@ -422,6 +486,7 @@ struct Context {
 };
 } // namespace
 struct World::State {
+    std::mt19937 rng{std::random_device{}()};
     std::vector<Instance> instances;
     int errors = 0;
     float elapsed = 0;
@@ -432,7 +497,7 @@ struct World::State {
         if (ins.failed || !ins.code->events.contains(name))
             return;
         try {
-            Context{s, ins, keys, previous, dt, elapsed, mouse}.execute(ins.code->events.at(name));
+            Context{s, ins, keys, previous, dt, elapsed, mouse, rng}.execute(ins.code->events.at(name));
         } catch (const std::exception &e) {
             ++errors;
             ins.failed = true;
@@ -460,6 +525,7 @@ World::World() : state(std::make_unique<State>()) {}
 World::~World() = default;
 void World::start(Scene &s, const fs::path &dir) {
     state = std::make_unique<State>();
+    s.values.clear(); s.hud.clear(); s.captureMouse=false;
     std::map<std::string, Code> cache;
     for (const auto &o : s.objects) {
         if (!s.scripts.contains(o.id))
@@ -488,6 +554,7 @@ void World::start(Scene &s, const fs::path &dir) {
 void World::advance(Scene &s, float dt, const Keys &down, glm::vec2 mouseDelta) {
     if (!(dt > 0 && std::isfinite(dt)))
         return;
+    s.hud.clear();
     state->previous = std::move(state->keys);
     state->keys = down;
     state->mouse = mouseDelta;
@@ -523,6 +590,7 @@ void World::stop(Scene &s) {
             state->call(s, ins, "onDestroy");
         }
     state->instances.clear();
+    s.values.clear(); s.hud.clear(); s.captureMouse=false;
 }
 int World::errors() const {
     return state->errors;

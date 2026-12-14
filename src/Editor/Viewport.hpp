@@ -51,6 +51,7 @@ class Viewport final : public QWidget {
     Transform eye{{5.7, 3.55, 8.15}, {-11.5, 35, 0}};
     Id selected;
     int tool = 0;
+    bool captured = false;
     bool game = false, grid = true, snap = false, local = false, wire = false;
     std::function<void(Id)> select;
     std::function<void()> changed;

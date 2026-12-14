@@ -1,3 +1,4 @@
+#include "../Hub/FirstPerson.hpp"
 #include "Editor.hpp"
 #include <algorithm>
 namespace Dov {
@@ -219,6 +220,22 @@ void Editor::toolbar() {
     for (auto name : {"Empty", "Cube", "Triangle", "Sphere", "Cylinder", "Capsule", "Plane", "Quad", "Sprite",
                       "Camera", "Light"})
         action(createMenu, name, {}, [this, name] { create(name); });
+    auto gameplay = createMenu->addMenu("Gameplay");
+    for (int kind = 0; kind < 3; ++kind) {
+        action(gameplay, kind == 0 ? "Install gameplay scripts" : kind == 1 ? "First person player" : "AI drone", {}, [this, kind] {
+            if (playing) return;
+            installGameplay(project.root() / "Assets/Scripts");
+            browse();
+            if (kind == 0) return;
+            if (kind == 1)
+                for (auto &[id, scripts] : scene.scripts)
+                    for (auto &script : scripts)
+                        if (script.file == "DovPilot.dovscript")
+                            throw std::runtime_error("This scene already contains a first person player.");
+            selection = kind == 1 ? addPilot(scene, {0, .91f, 0}) : addDrone(scene, {0, 1.56f, -8});
+            commit();
+        });
+    }
     auto window = menuBar()->addMenu("Window");
     window->setObjectName("window");
     if(view->usesVulkan()){
@@ -243,7 +260,7 @@ void Editor::toolbar() {
     auto icon = label("");
     icon->setPixmap(logo().pixmap(28, 28));
     tools->addWidget(icon);
-    tools->addWidget(label("DovEngine  0.2.19", "brand"));
+    tools->addWidget(label("DovEngine  0.2.20", "brand"));
     tools->addSeparator();
     auto group = new QActionGroup(this);
     int index = 0;

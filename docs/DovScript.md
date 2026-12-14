@@ -79,7 +79,7 @@ On first activation each instance receives `awake()`, `onEnable()` and `start()`
 
 The engine supports multiple different scripts per object. Each attachment has its own fields, lifecycle and enabled state. Callbacks run in attachment order within each object. Duplicate filenames are rejected by the editor. Source files are limited to 64 KiB. A callback has a budget of 12,000 VM instructions. An error stops that instance for the session and prints a diagnostic. Check the Console, stop, fix the script and press Play again. All referenced files are compiled on Play, including disabled components. Keep the Scripts folder together with the scene when moving the project.
 
-Only the lifecycle methods above are supported. User-defined helper functions, arbitrary object lookup, physics callbacks, a breakpoint debugger and live code reload during Play are future work. The sample rings are visual markers. Sky Pilot demonstrates movement and sky controls without collision detection or scoring.
+Only the lifecycle methods above are supported. User-defined helper functions, physics callbacks, a breakpoint debugger and live code reload during Play are future work. The sample rings are visual markers. Sky Pilot demonstrates movement and sky controls without collision detection or scoring.
 
 ## 0.2.18 · DovPhysics Motion
 
@@ -121,3 +121,29 @@ Friction ranges from 0 to 2 and defaults to 0. On a blocked world axis the large
 In edit mode choose Collision → Edit hitboxes. Pick Box, Cylinder, Pyramid or Sphere and use Change shape for an existing primitive or Add for another. Select one to edit its local position, rotation and scale. Right-drag to orbit and scroll to zoom. Ctrl-click in the view or list and choose Merge to group the selection into one Custom collider. Its parts retain their transforms and gaps. Transform the group around the object origin. OK commits one undoable edit. Cancel discards changes.
 
 The physics solver and preview share convex geometry. Cylinders use 24 sides, spheres use 16 segments and 8 latitude bands. Motion sweeps X, Y and Z in order. This approximation can produce faceted contacts on curved surfaces.
+
+## Gameplay API · 0.2.20
+
+These functions work in every project. See [First Person Shooter](FirstPerson.md) for a playable example.
+
+| Function | Meaning |
+| --- | --- |
+| Scene.self() | Numeric handle of this object |
+| Scene.find("Beacon") | First object with this name in scene order, or 0 |
+| Scene.position(handle), Scene.forward(handle) | World position or normalized world forward as Vector3 |
+| Physics.raycast(origin, direction, distance, ignore) | Nearest enabled Collision handle, or 0. Distance is in world units. Use 0 to ignore nothing. A ray starting inside a collider hits at distance zero. |
+| Math.random() | Pseudorandom float from 0 inclusive to 1 exclusive |
+| State.set("score", 0, value), State.get("score", 0) | Shared numeric state indexed by a literal string and an integer. Missing keys read as zero. Up to 4096 entries per session. |
+| Input.capture(true) | Request relative mouse input. Click in the editor Game view to engage. Input.capture(false) releases it. |
+| HUD.text("SCORE {}", 0.04, 0.1, 0.045, Vector3(1,1,1), score) | Draw pixel text for one frame. X and Y are fractions from the top left. Height is a fraction of screen height. The first {} displays an integer. A single + draws a centered reticle. |
+
+Use handles only during the current Play session. Check for zero before reading a transform. Script state, mouse requests and HUD lines are cleared on Stop. Draw HUD lines in update or lateUpdate. The pixel font supports English letters, digits, spaces and + - : / . [ ]. Each frame allows 128 lines, with at most 100 source characters per line.
+
+```dovscript
+class Inspect extends Behaviour:
+    override void update(float dt):
+        float me = Scene.self()
+        float hit = Physics.raycast(Scene.position(me), Scene.forward(me), 20, me)
+        if hit > 0:
+            HUD.text("OBJECT {}", 0.04, 0.04, 0.04, Vector3(0, 1, 1), hit)
+```

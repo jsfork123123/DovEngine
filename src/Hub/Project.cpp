@@ -1,3 +1,4 @@
+#include "FirstPerson.hpp"
 #include <DovEngine/Project.hpp>
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -50,6 +51,7 @@ Project Project::create(const fs::path &base, std::string n, std::string type, s
     auto folder = prepare(base, n);
     folders(folder);
     Project p{folder / utf8Path(n + ".dovproject"), n, api, profile};
+    if (type == "First Person Shooter") installGameplay(folder / "Assets" / "Scripts");
     if (type == "Sky Pilot")
         writePilotScripts(folder / "Assets" / "Scripts");
     write(p.mainScene(), scene.serialize());
@@ -72,6 +74,7 @@ Project Project::duplicate(const fs::path &base, std::string n) const {
     return p;
 }
 Scene Project::sample(std::string type) {
+    if (type == "First Person Shooter") return firstPersonScene();
     if (type == "Sky Pilot")
         return makeSkyPilot();
     if (type == "Core Demo")

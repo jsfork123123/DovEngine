@@ -290,6 +290,14 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     last = origin = e->position();
     mouseReady = true;
     mouseButtons = e->buttons();
+    if (game && scene.captureMouse && !captured) {
+        captured = true;
+        setCursor(Qt::BlankCursor);
+        last = rect().center();
+        QCursor::setPos(mapToGlobal(last.toPoint()));
+        mouseButtons = {};
+        return;
+    }
     if (game || e->button() != Qt::LeftButton || e->modifiers().testFlag(Qt::AltModifier))
         return;
     if (handles && scene.contains(selected)) {
@@ -316,11 +324,16 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
 }
 void Viewport::mouseMoveEvent(QMouseEvent *e) {
     if (game) {
+        if (scene.captureMouse && !captured) return;
         if (hasFocus() && mouseReady) {
             auto delta = e->position() - last;
             mouseDelta += glm::vec2(float(delta.x()), float(delta.y()));
         }
         last = e->position();
+        if (captured && last.toPoint() != rect().center()) {
+            last = rect().center();
+            QCursor::setPos(mapToGlobal(last.toPoint()));
+        }
         mouseReady = hasFocus();
         mouseButtons = e->buttons();
         return;
@@ -402,6 +415,10 @@ void Viewport::focusSelection() {
     update();
 }
 void Viewport::keyPressEvent(QKeyEvent *e) {
+    if (captured && e->key() == Qt::Key_Escape) {
+        resetInput();
+        return;
+    }
     if (!game && e->key() == Qt::Key_F)
         focusSelection();
     else if (!e->isAutoRepeat())
@@ -412,6 +429,8 @@ void Viewport::keyReleaseEvent(QKeyEvent *e) {
         keys.remove(e->key());
 }
 void Viewport::resetInput() {
+    if (captured) unsetCursor();
+    captured = false;
     keys.clear();
     mouseDelta = glm::vec2(0);
     mouseReady = false;
@@ -428,6 +447,7 @@ bool Viewport::focusNextPrevChild(bool next) {
     return game && hasFocus() ? false : QWidget::focusNextPrevChild(next);
 }
 glm::vec2 Viewport::takeMouseDelta() {
+    if (captured && !scene.captureMouse) resetInput();
     auto delta = mouseDelta;
     mouseDelta = glm::vec2(0);
     return game && hasFocus() ? delta : glm::vec2(0);

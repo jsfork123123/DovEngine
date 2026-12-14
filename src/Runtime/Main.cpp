@@ -98,6 +98,8 @@ static int run(int argc, char **argv) {
     bool paused = false;
     int count = 0;
     while (true) {
+        if (scene.captureMouse != SDL_GetWindowRelativeMouseMode(window.get()))
+            SDL_SetWindowRelativeMouseMode(window.get(), scene.captureMouse);
         auto now = clock::now();
         float dt = std::min(.1f, std::chrono::duration<float>(now - last).count());
         last = now;
