@@ -1,13 +1,8 @@
-#include <DovEngine/Physics.hpp>
+#include "Shapes.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cfloat>
 namespace Dov::Physics {
-struct Solid {
-    Aabb box{Vec3(FLT_MAX), Vec3(-FLT_MAX)};
-    std::vector<Vec3> points, normals, edges;
-    float friction;
-};
 static void direction(std::vector<Vec3> &axes, Vec3 v) {
     float length = glm::length(v);
     if (length == 0)
@@ -18,7 +13,7 @@ static void direction(std::vector<Vec3> &axes, Vec3 v) {
             return;
     axes.push_back(v);
 }
-static void append(std::vector<Solid> &out, const Mat4 &world, const Collision &c) {
+void append(std::vector<Solid> &out, const Mat4 &world, const Collision &c) {
     for (auto &box : c.boxes)
         for (auto &part : box.parts) {
             const auto &mesh = hull(part.shape);
@@ -55,7 +50,7 @@ Aabb bounds(const Scene &scene, const Id &id) {
     }
     return result;
 }
-static std::pair<float, float> project(const Solid &s, Vec3 n) {
+std::pair<float, float> project(const Solid &s, Vec3 n) {
     float lo = FLT_MAX, hi = -FLT_MAX;
     for (auto p : s.points) {
         float x = glm::dot(p, n);
@@ -111,7 +106,7 @@ static bool intersectsAxis(const Aabb &a, const Aabb &b, int axis) {
 bool overlaps(const Aabb &a, const Aabb &b) {
     return intersectsAxis(a, b, 0) && intersectsAxis(a, b, 1) && intersectsAxis(a, b, 2);
 }
-static bool ancestor(const Scene &s, const Id &a, const Id &b) {
+bool ancestor(const Scene &s, const Id &a, const Id &b) {
     for (Id p = s.at(b).parent; !p.empty(); p = s.at(p).parent)
         if (p == a)
             return true;
@@ -120,7 +115,7 @@ static bool ancestor(const Scene &s, const Id &a, const Id &b) {
 static void sweep(Scene &s, const Id &id, Vec3 target, Vec3 *velocity) {
     auto &object = s.at(id);
     const Vec3 original = object.transform.position;
-    if (!s.collisions.contains(id) || !s.collisions.at(id).enabled || !s.enabled(id)) {
+    if (!s.collisions.contains(id) || !s.collisions.at(id).enabled || s.collisions.at(id).trigger || !s.enabled(id)) {
         object.transform.position = target;
         return;
     }
@@ -134,7 +129,7 @@ static void sweep(Scene &s, const Id &id, Vec3 target, Vec3 *velocity) {
     std::vector<Solid> moving, obstacles;
     append(moving, s.world(id), s.collisions.at(id));
     for (const auto &[other, collision] : s.collisions) {
-        if (other == id || !collision.enabled || !s.contains(other) || !s.enabled(other) ||
+        if (other == id || !collision.enabled || collision.trigger || !eligible(s.collisions.at(id), collision) || !s.contains(other) || !s.enabled(other) ||
             ancestor(s, id, other) || ancestor(s, other, id))
             continue;
         append(obstacles, s.world(other), collision);
@@ -170,12 +165,16 @@ static void sweep(Scene &s, const Id &id, Vec3 target, Vec3 *velocity) {
     object.transform.position = applied == desired ? target : original + glm::inverse(basis) * applied;
 }
 void setPosition(Scene &s, const Id &id, Vec3 target) {
+    if (auto b = s.bodies.find(id); b != s.bodies.end() && b->second.mode == BodyMode::Character) {
+        moveCharacter(s, id, target);
+        return;
+    }
     sweep(s, id, target, nullptr);
 }
-void step(Scene &s) {
+void stepLegacy(Scene &s) {
     constexpr float dt = float(fixedStep);
     for (auto &[id, m] : s.motion) {
-        if (!s.enabled(id))
+        if (!s.enabled(id) || s.bodies.contains(id))
             continue;
         auto &object = s.at(id);
         const Vec3 acceleration = m.force / m.mass + m.acceleration + (m.useGravity ? s.gravity : Vec3(0));

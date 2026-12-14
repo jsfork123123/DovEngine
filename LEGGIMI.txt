@@ -1,4 +1,5 @@
-DovEngine 0.2.21 - Vulkan development build. See docs/Graphics.md.
+DovEngine 2.3.0 - Vulkan development build. See docs/Graphics.md.
+Prova il template Physics Lab per corpi rigidi e controller. Guida in docs/DovPhysics-2.3.md.
 Build Game con Ctrl+Shift+B. Trasferisci tutta la cartella generata. Per i sorgenti usa Export Project e Import Project. Guida in docs/DovScript-0.2.21-IT.pdf.
 Crea un progetto First Person Shooter oppure usa GameObject > Gameplay. Comandi e moduli in docs/FirstPerson.md.
 Previous notes follow.

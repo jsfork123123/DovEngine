@@ -476,6 +476,51 @@ void Editor::inspect() {
         hint->setWordWrap(true);
         layout->addWidget(hint);
     }
+    if (scene.bodies.contains(id)) {
+        if (playing) section("RIGID BODY");
+        else section("RIGID BODY", [this,id]{ scene.bodies.erase(id); });
+        auto &body = scene.bodies.at(id);
+        auto controls = row();
+        controls->addWidget(label("Type", "muted"));
+        auto mode = new QComboBox;
+        mode->addItems({"Static", "Dynamic", "Kinematic", "Character"});
+        mode->setCurrentIndex(int(body.mode));
+        mode->setEnabled(!playing);
+        controls->addWidget(mode,1);
+        connect(mode,&QComboBox::activated,this,[this,id](int index){
+            auto &b=scene.bodies.at(id);
+            b.mode=BodyMode(index);
+            b.idle=0;
+            if (b.mode!=BodyMode::Static) scene.motion.try_emplace(id);
+            commit();
+        });
+        auto value = [&](QString title,float &slot,double lo,double hi,double step){
+            auto line=row();
+            line->addWidget(label(title,"muted"));
+            number(line,slot,lo,hi,step);
+        };
+        auto toggle = [&](QString title,bool &slot){
+            auto check=new QCheckBox(title);
+            check->setChecked(slot);
+            check->setEnabled(!playing);
+            layout->addWidget(check);
+            connect(check,&QCheckBox::toggled,this,[this,&slot](bool value){ slot=value; commit(false); });
+        };
+        if (body.mode==BodyMode::Dynamic) {
+            value("Restitution",body.restitution,0,1,.05);
+            vector("Torque (N·m)",body.torque);
+            toggle("Allow sleep",body.allowSleep);
+        }
+        if (body.mode==BodyMode::Dynamic || body.mode==BodyMode::Kinematic) {
+            vector("Angular velocity (rad/s)",body.angularVelocity);
+            toggle("Continuous translation",body.continuous);
+        }
+        if (body.mode==BodyMode::Character) {
+            value("Step height",body.stepHeight,0,10,.05);
+            value("Max slope (°)",body.slope,0,89,1);
+            if (playing) layout->addWidget(label(body.grounded?"Grounded":"In air","muted"));
+        }
+    }
     if (scene.collisions.contains(id)) {
         if (playing)
             section("COLLISION");
@@ -489,6 +534,32 @@ void Editor::inspect() {
             scene.collisions.at(id).enabled = value;
             commit(false);
         });
+        auto &shape = scene.collisions.at(id);
+        auto trigger = new QCheckBox("Trigger");
+        trigger->setChecked(shape.trigger);
+        trigger->setEnabled(!playing);
+        layout->addWidget(trigger);
+        connect(trigger,&QCheckBox::toggled,this,[this,id](bool value){
+            scene.collisions.at(id).trigger=value;
+            commit(false);
+        });
+        auto filter = [&](QString title,unsigned &field,int maximum){
+            auto line=row();
+            line->addWidget(label(title,"muted"));
+            auto spin=new QSpinBox;
+            spin->setRange(0,maximum);
+            spin->setValue(int(field));
+            spin->setEnabled(!playing);
+            if (maximum==65535) {
+                spin->setDisplayIntegerBase(16);
+                spin->setPrefix("0x");
+                spin->setToolTip("One bit per collision layer. Bit 0 allows layer 0.");
+            }
+            line->addWidget(spin,1);
+            connect(spin,&QSpinBox::valueChanged,this,[this,&field](int value){ field=unsigned(value); commit(false); });
+        };
+        filter("Collision layer",shape.layer,15);
+        filter("Collision mask",shape.mask,65535);
         auto line = row();
         line->addWidget(label("Friction", "muted"));
         number(line, scene.collisions.at(id).friction, 0, 2, .05);
@@ -608,6 +679,7 @@ void Editor::inspect() {
         choices << "Post Processing Volume";
     if (!playing) {
         choices << "DovScript";
+        if (!scene.bodies.contains(id)) choices << "Rigid Body";
         if (!scene.motion.contains(id))
             choices << "Motion";
         if (!scene.collisions.contains(id))
@@ -655,7 +727,11 @@ void Editor::inspect() {
                     guard(this, [&] { openScript(id); });
                     return;
                 }
-                if (k == "Collision")
+                if (k == "Rigid Body") {
+                    scene.bodies.try_emplace(id);
+                    scene.motion.try_emplace(id);
+                    scene.collisions.try_emplace(id);
+                } else if (k == "Collision")
                     scene.collisions[id] = {};
                 else if (k == "Motion")
                     scene.motion[id] = {};

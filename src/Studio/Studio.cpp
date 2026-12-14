@@ -37,7 +37,7 @@ static QByteArray diskText(const fs::path &path) {
     return QByteArray::fromStdString(read(path));
 }
 Studio::Studio(Project source) : project(std::move(source)), scripts(project.root() / "Assets/Scripts") {
-    setWindowTitle(q(project.name) + " / DovStudio");
+    setWindowTitle(q(project.name) + " / DovStudio " DOV_ENGINE_VERSION);
     resize(1150, 750);
     tabs = new QTabWidget;
     tabs->setTabsClosable(true);

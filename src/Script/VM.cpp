@@ -57,6 +57,7 @@ struct Context {
     float dt, elapsed;
     glm::vec2 mouse;
     std::mt19937 &rng;
+    int other = 0;
     int line{};
     int handle(const Id &id) const {
         for (size_t i=0;i<scene.objects.size();++i)
@@ -78,6 +79,11 @@ struct Context {
         if (!scene.motion.contains(self.id)) error("motion requires a Motion component");
         return scene.motion.at(self.id);
     }
+    RigidBody &localBody() {
+        auto body = scene.bodies.find(self.id);
+        if (body == scene.bodies.end()) error("body requires Rigid Body");
+        return body->second;
+    }
     Vec3 &vec(int index) {
         auto &transform = scene.at(self.id).transform;
         switch (index) {
@@ -92,6 +98,8 @@ struct Context {
                 return scene.meshes.at(self.id).albedo;
             error("renderer.color requires a Mesh Renderer");
         case Gravity: return scene.gravity;
+        case AngularVelocity: return localBody().angularVelocity;
+        case Torque: return localBody().torque;
         case MotionVelocity: return localMotion().velocity;
         case MotionForce: return localMotion().force;
         case MotionImpulse: return localMotion().impulse;
@@ -155,6 +163,9 @@ struct Context {
     }
     Vec3 fetch(Reference r) {
         switch (r.slot) {
+        case ContactOther: return Vec3(float(other));
+        case Grounded: return Vec3(float(localBody().grounded));
+        case IsCharacter: return Vec3(float(scene.bodies.contains(self.id) && scene.bodies.at(self.id).mode == BodyMode::Character));
         case MouseX: return Vec3(mouse.x);
         case MouseY: return Vec3(mouse.y);
         case Friction:
@@ -516,16 +527,42 @@ struct World::State {
     double accumulator = 0;
     Keys keys, previous;
     glm::vec2 mouse{0};
-    void call(Scene &s, Instance &ins, const std::string &name, float dt = 0) {
+    std::vector<Physics::ContactPair> contacts;
+    bool watchesContacts = false;
+    void call(Scene &s, Instance &ins, const std::string &name, float dt = 0, int other = 0) {
         if (ins.failed || !ins.code->events.contains(name))
             return;
         ++callbacks;
         try {
-            Context{s, ins, keys, previous, dt, elapsed, mouse, rng}.execute(ins.code->events.at(name));
+            Context{s, ins, keys, previous, dt, elapsed, mouse, rng, other}.execute(ins.code->events.at(name));
         } catch (const std::exception &e) {
             ins.failed = true;
             record(ins.file, ins.id, name, e);
         }
+    }
+    void notify(Scene &s, const Physics::ContactPair &pair, int phase) {
+        auto name = contactEvents[pair.trigger][phase];
+        for (auto &ins : instances) {
+            if (!ins.active || !s.enabled(ins.id) || !ins.code->events.contains(name)) continue;
+            const Id *other = ins.id == pair.a ? &pair.b : ins.id == pair.b ? &pair.a : nullptr;
+            if (!other) continue;
+            auto match = std::ranges::find(s.objects, *other, &Object::id);
+            auto handle = match == s.objects.end() ? 0 : int(match - s.objects.begin()) + 1;
+            call(s, ins, name, float(Physics::fixedStep), handle);
+        }
+    }
+    void physics(Scene &s) {
+        if (!watchesContacts) {
+            Physics::step(s);
+            return;
+        }
+        std::vector<Physics::ContactPair> current;
+        Physics::step(s, &current);
+        for (auto &pair : contacts)
+            if (!std::binary_search(current.begin(), current.end(), pair)) notify(s,pair,2);
+        for (auto &pair : current)
+            notify(s,pair,std::binary_search(contacts.begin(),contacts.end(),pair)?1:0);
+        contacts = std::move(current);
     }
     void sync(Scene &s, Instance &ins) {
         bool enabled = s.contains(ins.id) && s.enabled(ins.id) && s.scripts.contains(ins.id) &&
@@ -566,6 +603,8 @@ void World::start(Scene &s, const fs::path &dir, const SourceOverrides &override
                 for (auto &[key, slot] : code->overrides)
                     if (sc.values.contains(key))
                         inst.slots.at(slot) = Vec3(sc.values.at(key));
+                for (auto &[event, block] : code->events)
+                    if (contactEvent(event)) state->watchesContacts = true;
                 state->instances.push_back(std::move(inst));
             } catch (const std::exception &e) {
                 state->record(sc.file, o.id, "load", e);
@@ -597,7 +636,7 @@ void World::advance(Scene &s, float dt, const Keys &down, glm::vec2 mouseDelta) 
     state->mouse = glm::vec2(0);
     while (state->accumulator >= fixed) {
         run("fixedUpdate", float(fixed));
-        Physics::step(s);
+        state->physics(s);
         state->accumulator -= fixed;
     }
     s.tick(dt);

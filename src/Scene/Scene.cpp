@@ -64,6 +64,7 @@ void Scene::erase(const Id &id) {
     cameras.erase(key);
     spins.erase(key);
     motion.erase(key);
+    bodies.erase(key);
     collisions.erase(key);
     meshes.erase(key);
     lights.erase(key);
@@ -91,6 +92,8 @@ Id Scene::duplicate(const Id &id, Id root) {
     copy(meshes);
     copy(spins);
     copy(motion);
+    copy(bodies);
+    if (bodies.contains(dest)) { bodies.at(dest).idle = 0; bodies.at(dest).grounded = false; }
     copy(collisions);
     copy(cameras);
     copy(lights);
@@ -243,10 +246,20 @@ std::string Scene::serialize() const {
                            {"acceleration", arr(m.acceleration)}, {"gravity", m.useGravity},
                            {"force", arr(m.force)}, {"impulse", arr(m.impulse)}};
         }
+        if (bodies.contains(i)) {
+            const auto &b = bodies.at(i);
+            j["rigidBody"] = {{"mode", int(b.mode)}, {"restitution", b.restitution},
+                {"angularVelocity", arr(b.angularVelocity)}, {"torque", arr(b.torque)},
+                {"continuous", b.continuous}, {"allowSleep", b.allowSleep},
+                {"stepHeight", b.stepHeight}, {"slope", b.slope}};
+        }
         if (collisions.contains(i)) {
             const auto &c = collisions.at(i);
             auto &out = j["collision"];
             out = {{"enabled", c.enabled}, {"friction", c.friction}};
+            if (c.trigger) out["trigger"] = true;
+            if (c.layer) out["layer"] = c.layer;
+            if (c.mask != 65535) out["mask"] = c.mask;
             for (const auto &box : c.boxes) {
                 J parts = J::array();
                 for (const auto &part : box.parts) {
@@ -366,10 +379,33 @@ Scene Scene::parse(std::string_view data) {
             if (v.contains("force")) s.motion[id].force = vec(v.at("force"));
             if (v.contains("impulse")) s.motion[id].impulse = vec(v.at("impulse"));
         }
+        if (j.contains("rigidBody")) {
+            auto &b = s.bodies[id];
+            const auto &data = j.at("rigidBody");
+            auto mode = data.value("mode", 1);
+            if (mode < 0 || mode > 3) throw std::runtime_error("Invalid body mode");
+            b.mode = BodyMode(mode);
+            b.restitution = data.value("restitution", 0.f);
+            b.stepHeight = data.value("stepHeight", .3f);
+            b.slope = data.value("slope", 45.f);
+            if (!(b.restitution >= 0 && b.restitution <= 1 && b.stepHeight >= 0 &&
+                  b.stepHeight <= 10 && b.slope >= 0 && b.slope <= 89))
+                throw std::runtime_error("Invalid rigid body settings");
+            b.continuous = data.value("continuous", false);
+            b.allowSleep = data.value("allowSleep", true);
+            if (data.contains("angularVelocity")) b.angularVelocity = vec(data.at("angularVelocity"));
+            if (data.contains("torque")) b.torque = vec(data.at("torque"));
+        }
         if (j.contains("collision")) {
             auto &c = s.collisions[id];
             const auto &data = j.at("collision");
             c.enabled = data.value("enabled", true);
+            c.trigger = data.value("trigger", false);
+            const auto layer = data.value("layer", 0), mask = data.value("mask", 65535);
+            if (layer < 0 || layer > 15 || mask < 0 || mask > 65535)
+                throw std::runtime_error("Invalid collision layer or mask");
+            c.layer = unsigned(layer);
+            c.mask = unsigned(mask);
             c.friction = data.value("friction", 0.f);
             if (!(c.friction >= 0 && c.friction <= 2)) throw std::runtime_error("Invalid friction");
             if (data.contains("boxes")) {

@@ -2,7 +2,13 @@
 #include "Scene.hpp"
 namespace Dov::Physics {
 inline constexpr double fixedStep = 1.0 / 60.0;
-void step(Scene &scene);
+struct ContactPair {
+    Id a, b;
+    bool trigger;
+    auto operator<=>(const ContactPair &) const = default;
+};
+// The optional list receives collider pairs touched during the tick.
+void step(Scene &scene, std::vector<ContactPair> *pairs = nullptr);
 struct RayHit { Id id; float distance; };
 std::optional<RayHit> raycast(const Scene &scene, Vec3 origin, Vec3 direction, float distance, const Id &ignore = {});
 struct Aabb {

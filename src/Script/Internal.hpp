@@ -1,6 +1,16 @@
 #pragma once
 #include <DovEngine/Script.hpp>
 namespace Dov::Script {
+inline constexpr const char *contactEvents[][3] = {
+    {"onCollisionEnter", "onCollisionStay", "onCollisionExit"},
+    {"onTriggerEnter", "onTriggerStay", "onTriggerExit"}
+};
+inline bool contactEvent(std::string_view name) {
+    for (const auto &group : contactEvents)
+        for (auto event : group)
+            if (name == event) return true;
+    return false;
+}
 enum class Type { Number, Vector };
 enum class Op {
     Constant,
@@ -69,7 +79,7 @@ enum Builtin {
     HasMesh = -29, HasCamera = -30, HasLight = -31, HasSpin = -32,
     LightType=-33, LightRange=-34, LightInner=-35, LightOuter=-36, Ambient=-37, EnvironmentPower=-38,
     Wind=-39,Haze=-40,Fog=-41,FogBase=-42,FogHeight=-43,FogFalloff=-44,SyncSun=-45,
-    MotionVelocity=-46, MotionAcceleration=-47, MotionMass=-48, UseGravity=-49, Gravity=-50, MotionForce=-51, MotionImpulse=-52, Friction=-53
+    MotionVelocity=-46, MotionAcceleration=-47, MotionMass=-48, UseGravity=-49, Gravity=-50, MotionForce=-51, MotionImpulse=-52, Friction=-53, AngularVelocity=-54, Torque=-55, Grounded=-56, ContactOther=-57, IsCharacter=-58
 };
 struct Reference {
     int slot = 0;

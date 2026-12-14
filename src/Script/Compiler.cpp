@@ -70,6 +70,9 @@ const Symbols builtins = {{"transform.position", {Position, Vec}},
                           {"motion.velocity", {MotionVelocity, Vec}},
                           {"motion.force", {MotionForce, Vec}}, {"motion.impulse", {MotionImpulse, Vec}},
                           {"collision.friction", {Friction}},
+                          {"body.angularVelocity", {AngularVelocity, Vec}}, {"body.torque", {Torque, Vec}},
+                          {"body.grounded", {Grounded}}, {"physics.other", {ContactOther}},
+                          {"body.isCharacter", {IsCharacter}},
                           {"motion.acceleration", {MotionAcceleration, Vec}},
                           {"motion.mass", {MotionMass}}, {"motion.useGravity", {UseGravity}},
                           {"physics.gravity", {Gravity, Vec}},
@@ -352,7 +355,7 @@ class Compiler {
             } else {
                 auto name = t.next();
                 auto ref = lookup(t, name);
-                if (ref.slot == Elapsed || ref.slot == Delta || ref.slot == Forward || ref.slot == Right ||
+                if (ref.slot == IsCharacter || ref.slot == Grounded || ref.slot == ContactOther || ref.slot == Elapsed || ref.slot == Delta || ref.slot == Forward || ref.slot == Right ||
                     ref.slot == Up || ref.slot == MouseX || ref.slot == MouseY || (ref.slot <= HasMesh && ref.slot >= HasSpin))
                     t.fail("Read-only property");
                 auto assign = t.next();
@@ -418,7 +421,7 @@ class Compiler {
         static const std::set<std::string> events = {"start", "awake", "onEnable", "onDisable",
             "onDestroy", "update", "lateUpdate", "fixedUpdate"};
         result.reset();
-        if (events.contains(name)) {
+        if (events.contains(name) || contactEvent(name)) {
             if (signature) return;
             if (type != "void") t.fail("Lifecycle events return void");
             if (p->events.contains(name)) t.fail("Duplicate handler '" + name + "'");
@@ -505,6 +508,9 @@ std::vector<std::string> completions() {
         "Scene.find", "Physics.raycast", "State.get", "State.set", "Input.capture", "HUD.text", "Debug.log",
         "float", "bool", "private", "public", "override", "return", "while", "else", "class", "extends", "Behaviour",
         "start", "update", "fixedUpdate", "lateUpdate", "awake", "onEnable", "onDisable", "onDestroy"};
+    for (const auto &group : contactEvents)
+        for (auto event : group)
+            names.emplace_back(event);
     for (auto &[name, ref] : builtins) names.push_back(name);
     for (auto &[name, fn] : functions) names.push_back(name);
     return names;

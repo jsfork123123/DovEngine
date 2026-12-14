@@ -1,4 +1,6 @@
-# DovEngine 0.2.21 · Vulkan development build
+# DovEngine 2.3.0 · Vulkan development build
+
+[DovPhysics 2.3 and the Physics Lab template](docs/DovPhysics-2.3.md)
 
 [Portable games, project packages and DovScript helper methods](docs/DovScript.md)
 

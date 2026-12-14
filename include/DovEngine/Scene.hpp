@@ -38,6 +38,17 @@ struct Motion {
     bool useGravity = true;
     Vec3 force{0}, impulse{0};
 };
+enum class BodyMode { Static, Dynamic, Kinematic, Character };
+struct RigidBody {
+    BodyMode mode = BodyMode::Dynamic;
+    float restitution = 0;
+    Vec3 angularVelocity{0}, torque{0}; // World axes, radians per second and newton metres.
+    bool continuous = false, allowSleep = true;
+    float stepHeight = .3f, slope = 45;
+    // Simulation state. These fields are reset when loading or duplicating the object.
+    float idle = 0;
+    bool grounded = false;
+};
 enum class Shape { Box, Cylinder, Pyramid, Sphere };
 struct Part {
     Shape shape = Shape::Box;
@@ -51,6 +62,8 @@ struct Collision {
     bool enabled = true;
     float friction = 0;
     std::vector<Hitbox> boxes{Hitbox{}};
+    bool trigger = false;
+    unsigned layer = 0, mask = 65535;
 };
 struct Spin {
     Vec3 degrees{0, 45, 0};
@@ -110,6 +123,7 @@ struct Scene {
     std::map<Id, Spin> spins;
     Vec3 gravity{0, -9.81f, 0};
     std::map<Id, Motion> motion;
+    std::map<Id, RigidBody> bodies;
     std::map<Id, Collision> collisions;
     std::map<Id, Light> lights;
     std::map<Id, std::vector<ScriptComponent>> scripts;

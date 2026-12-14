@@ -63,7 +63,9 @@ Id addDrone(Scene &s, Vec3 position) {
 }
 Scene firstPersonScene() {
     Scene s;
-    addPilot(s, {0, .91, 31});
+    auto pilot = addPilot(s, {0, .91, 31});
+    s.bodies[pilot].mode = BodyMode::Character;
+    s.motion[pilot] = {};
     for (auto p : {Vec3(0, 1.56, 18), Vec3(20, 1.56, 24), Vec3(-24, 1.56, 17), Vec3(14, 1.56, 1),
                    Vec3(-9, 1.56, -8), Vec3(-28, 1.56, -22), Vec3(0, 1.56, -31), Vec3(28, 1.56, -23),
                    Vec3(30, 1.56, 7), Vec3(-32, 1.56, 1)})

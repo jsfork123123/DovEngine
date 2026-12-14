@@ -9,7 +9,7 @@ std::optional<RayHit> raycast(const Scene &scene, Vec3 origin, Vec3 direction, f
     direction /= length;
     std::optional<RayHit> result;
     for (auto &[id, c] : scene.collisions) {
-        if (!c.enabled || id == ignore || !scene.enabled(id))
+        if (!c.enabled || c.trigger || id == ignore || !scene.enabled(id))
             continue;
         auto world = scene.world(id);
         for (auto &box : c.boxes)

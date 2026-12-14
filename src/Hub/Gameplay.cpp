@@ -27,6 +27,9 @@ void installGameplay(const fs::path &directory) {
 
     override void update(float dt):
         State.set("range", 0, 100000)
+        if body.isCharacter:
+            motion.velocity.x = 0
+            motion.velocity.z = 0
         if State.get("won", 0):
             Input.capture(false)
             return
@@ -50,6 +53,12 @@ void installGameplay(const fs::path &directory) {
         var side = Vector3(Math.cos(r), 0, -Math.sin(r))
         var walk = Vector3.normalize(f * Input.getAxis("WASDVertical") + side * Input.getAxis("WASDHorizontal"))
         float pace = speed * (1 + Input.getKey("Shift") * 0.55)
+        if body.isCharacter:
+            motion.velocity.x = walk.x * pace
+            motion.velocity.z = walk.z * pace
+            if Input.getKeyDown("Space") and body.grounded:
+                motion.velocity.y = 5.2
+            return
         if Input.getKeyDown("Space") and altitude <= 0:
             lift = 6
         lift -= dt * 17

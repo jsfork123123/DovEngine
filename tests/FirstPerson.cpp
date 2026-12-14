@@ -51,8 +51,10 @@ int main(int argc, char **argv) {
         tick({}, .1f);
     check(value("cells") == 18, "recharged");
     auto pilot = s.objects.front().id;
+    check(s.bodies.at(pilot).mode == BodyMode::Character && s.bodies.at(pilot).grounded, "physics character");
     auto before = s.world(pilot)[3].z;
-    tick({"W", "SHIFT", "SPACE"}, .1f);
+    tick({"W", "SHIFT", "SPACE"}, .016f);
+    tick({"W", "SHIFT"}, .1f);
     check(s.world(pilot)[3].z < before - .8f && s.world(pilot)[3].y > 1, "walk jump");
     world.advance(s, .016f, {"MOUSERIGHT"}, {20, -10});
     check(s.cameras.at(cam).fov == 54 && value("yaw") < 0 && value("pitch") > 0, "aim");
