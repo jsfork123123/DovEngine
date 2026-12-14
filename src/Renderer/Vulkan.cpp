@@ -100,7 +100,7 @@ class Vulkan final : public DovRHI {
 
     VkRenderPass pass{}, previewPass{};
     VkPipelineLayout layout{};
-    VkPipeline pipeline{}, transparent{};
+    VkPipeline pipeline{}, transparent{}, canvas{};
     VkShaderModule vs{}, fsModule{};
     VkFramebuffer fb{};
     Target color, depth;
@@ -412,6 +412,9 @@ class Vulkan final : public DovRHI {
         VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &pipeline));
         ds.depthWriteEnable = VK_FALSE;
         VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &transparent));
+        ds.depthTestEnable = VK_FALSE;
+        VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &canvas));
+        ds.depthTestEnable = VK_TRUE;
         initComposition(pc);
         initShadows();
         stages[1].module = shadowFragment;
@@ -587,6 +590,7 @@ class Vulkan final : public DovRHI {
             vkDestroyShaderModule(dev, shadowFragment, nullptr);
             vkDestroySampler(dev, shadowSampler, nullptr);
             vkDestroyPipeline(dev, transparent, nullptr);
+            vkDestroyPipeline(dev, canvas, nullptr);
             vkDestroyPipeline(dev, pipeline, nullptr);
             vkDestroyPipelineLayout(dev, layout, nullptr);
             closeImages();
@@ -984,11 +988,12 @@ class Vulkan final : public DovRHI {
                                     nullptr);
             vkCmdBindVertexBuffers(cmd, 1, 1, &slot.instances.handle, &offset);
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Mat4), &f.vp);
-            if (!f.vertices.empty()) {
+            auto worldVertices = f.vertices.size() - f.canvasVertices;
+            if (worldVertices) {
                 vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &fallback, 0,
                                         nullptr);
                 vkCmdBindVertexBuffers(cmd, 0, 1, &slot.upload.handle, &offset);
-                vkCmdDraw(cmd, uint32_t(f.vertices.size()), 1, 0, 0);
+                vkCmdDraw(cmd, uint32_t(worldVertices), 1, 0, 0);
                 ++stats.drawCalls;
             }
             uint32_t first = 1;
@@ -1008,6 +1013,14 @@ class Vulkan final : public DovRHI {
                 vkCmdDrawIndexed(cmd, uint32_t(batch.mesh->indices.size()), uint32_t(batch.instances.size()),
                                  0, 0, first);
                 first += uint32_t(batch.instances.size());
+                ++stats.drawCalls;
+            }
+            if (f.canvasVertices) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, process ? hdr.canvas : canvas);
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &fallback, 0,
+                                        nullptr);
+                vkCmdBindVertexBuffers(cmd, 0, 1, &slot.upload.handle, &offset);
+                vkCmdDraw(cmd, uint32_t(f.canvasVertices), 1, uint32_t(worldVertices), 0);
                 ++stats.drawCalls;
             }
         }

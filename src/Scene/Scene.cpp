@@ -312,19 +312,72 @@ std::string Scene::serialize() const {
         }
         nodes.push_back(j);
     }
-    return J{{"format", 1}, {"objects", nodes},{"gravity",arr(gravity)},{"ambient",arr(ambient)},{"environment",environment},
+    J document{{"format", 1}, {"objects", nodes},{"gravity",arr(gravity)},{"ambient",arr(ambient)},{"environment",environment},
              {"environmentPower",environmentPower},
              {"post",encodePost(post)},
              {"air",{{"wind",air.wind},{"haze",air.haze},{"fog",air.fog},{"base",air.base},
                      {"height",air.height},{"falloff",air.falloff},{"sync",air.sync}}},
              {"shadows",{{"size",shadows.resolution},{"filter",shadows.filter},{"distance",shadows.distance},
-                         {"bias",shadows.bias},{"normalBias",shadows.normalBias}}}}.dump(2);
+                         {"bias",shadows.bias},{"normalBias",shadows.normalBias}}}};
+    if (!canvas.widgets.empty() || !canvas.modalGroup.empty() || canvas.reference != glm::vec2(1280,720) || canvas.portraitReference != glm::vec2(0)) {
+        auto vec2=[](glm::vec2 v){return J{v.x,v.y};};
+        auto widgets=J::array();
+        for (auto &w:canvas.widgets)
+            widgets.push_back({{"id",w.id},{"kind",int(w.kind)},{"group",w.group},{"text",w.text},
+                {"image",w.image},{"anchor",vec2(w.anchor)},{"offset",vec2(w.offset)},{"size",vec2(w.size)},
+                {"color",arr(w.color)},{"ink",arr(w.ink)},{"opacity",w.opacity},{"progress",w.progress},
+                {"textHeight",w.textHeight},{"enabled",w.enabled}});
+        document["canvas"]={{"reference",vec2(canvas.reference)},{"modalGroup",canvas.modalGroup},{"widgets",widgets}};
+        if (canvas.portraitReference.x>0) document["canvas"]["portraitReference"]=vec2(canvas.portraitReference);
+    }
+    return document.dump(2);
 }
 Scene Scene::parse(std::string_view data) {
     auto doc = J::parse(data);
     if (doc.at("format") != 1 || !doc.at("objects").is_array())
         throw std::runtime_error("Invalid scene format");
     Scene s;
+    if (doc.contains("canvas")) {
+        const auto &data=doc.at("canvas");
+        auto pair=[](const J &j,float min,float max){
+            if (!j.is_array() || j.size()!=2) throw std::runtime_error("Expected canvas coordinate pair");
+            glm::vec2 v(j[0].get<float>(),j[1].get<float>());
+            if (!(v.x>=min && v.y>=min && v.x<=max && v.y<=max))
+                throw std::runtime_error("Canvas coordinate out of range");
+            return v;
+        };
+        s.canvas.reference=pair(data.at("reference"),64,8192);
+        if (data.contains("portraitReference")) s.canvas.portraitReference=pair(data.at("portraitReference"),64,8192);
+        s.canvas.modalGroup=data.value("modalGroup",std::string{});
+        const auto &widgets=data.at("widgets");
+        if (!widgets.is_array() || widgets.size()>256 || s.canvas.modalGroup.size()>64)
+            throw std::runtime_error("Invalid Game UI canvas");
+        std::set<std::string> ids;
+        for (const auto &row:widgets) {
+            GameWidget w;
+            w.id=row.at("id");
+            int kind=row.at("kind");
+            if (kind<0 || kind>4 || w.id.empty() || w.id.size()>64 || !ids.insert(w.id).second)
+                throw std::runtime_error("Invalid or duplicate Game UI widget");
+            w.kind=WidgetKind(kind);
+            w.group=row.value("group",std::string{});
+            w.text=row.value("text",std::string{});
+            w.image=row.value("image",std::string{});
+            if (w.group.size()>64 || w.text.size()>160 || w.image.size()>240)
+                throw std::runtime_error("Game UI widget property is too long");
+            w.anchor=pair(row.at("anchor"),0,1);
+            w.offset=pair(row.at("offset"),-16384,16384);
+            w.size=pair(row.at("size"),1,8192);
+            w.color=glm::clamp(vec(row.at("color")),0.f,1.f);
+            w.ink=glm::clamp(vec(row.at("ink")),0.f,1.f);
+            w.opacity=std::clamp(row.value("opacity",1.f),0.f,1.f);
+            w.progress=std::clamp(row.value("progress",0.f),0.f,1.f);
+            w.textHeight=std::clamp(row.value("textHeight",22.f),4.f,256.f);
+            w.enabled=row.value("enabled",true);
+            s.canvas.widgets.push_back(std::move(w));
+        }
+    }
+
     if (doc.contains("gravity")) s.gravity = vec(doc.at("gravity"));
     if(doc.contains("air")){
         auto &v=doc.at("air");

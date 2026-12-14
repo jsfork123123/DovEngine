@@ -136,7 +136,7 @@ jobs:
           $env:PATH = "$env:QT_ROOT_DIR/bin;$PWD/out/windows-x64/vcpkg_installed/x64-windows/bin;$env:PATH"
           $env:QT_PLUGIN_PATH = "$env:QT_ROOT_DIR/plugins"
           $env:QT_QPA_PLATFORM = "offscreen"
-          ctest --preset windows-x64 -R '^(Hub_create_reopen_remove|DovStudio_tabs)$' --no-tests=error
+          ctest --preset windows-x64 -R '^(Hub_create_reopen_remove|DovStudio_tabs|Game_UI_editor)$' --no-tests=error
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package Windows x64

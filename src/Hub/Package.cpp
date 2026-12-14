@@ -96,6 +96,7 @@ void validate(const Project &p) {
         require(fs::is_regular_file(root / dir / utf8Path(file)), "Missing asset " + file);
     };
     asset("Textures", scene.environment);
+    for (const auto &widget : scene.canvas.widgets) if (widget.kind == WidgetKind::Image) asset("Textures", widget.image);
     for (auto &[id, source] : scene.audioSources)
         asset("Audio", source.clip);
     for (auto &[id, m] : scene.meshes) {

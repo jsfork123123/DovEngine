@@ -82,4 +82,16 @@ int main(int argc, char **argv) {
     check(audioGame.exitStatus() == QProcess::NormalExit && audioGame.exitCode() == 0 &&
               !audioLog.contains("Audio /") && !audioLog.contains("Audio device"),
           "standalone audio runtime");
+    auto uiLab = Project::create(base, "Canvas project", "Game UI Lab");
+    auto uiExe = buildGame(uiLab, bin, base / "Canvas build", windows);
+    auto uiAssets = uiExe.parent_path() / "GameData/Assets";
+    check(fs::is_regular_file(uiAssets / "Textures/UiBanner.ppm") &&
+              Scene::parse(read(uiExe.parent_path() / "GameData/Main.dovscene")).canvas.widgets.size() > 4,
+          "standalone canvas and texture");
+    fs::remove_all(uiLab.root());
+    QProcess uiGame;
+    uiGame.setWorkingDirectory(dir.path());
+    uiGame.start(QString::fromStdU16String(uiExe.u16string()), {"--frames", "3"});
+    check(uiGame.waitForFinished(30000), "canvas runtime timed out");
+    check(uiGame.exitStatus() == QProcess::NormalExit && uiGame.exitCode() == 0, "standalone canvas runtime");
 }

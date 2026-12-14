@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 #include "Core.hpp"
 #include <map>
 #include <array>
@@ -113,6 +114,27 @@ struct Atmosphere {
     bool sync=false;
     float phase=0;
 };
+enum class WidgetKind { Panel, Text, Image, Button, Progress };
+struct GameWidget {
+    std::string id, group, text, image;
+    WidgetKind kind = WidgetKind::Panel;
+    glm::vec2 anchor{.5f}, offset{0}, size{200, 56};
+    Vec3 color{.18f,.23f,.31f}, ink{1};
+    float opacity=1, progress=0, textHeight=22;
+    bool enabled=true;
+};
+struct GameCanvas {
+    glm::vec2 reference{1280,720}, portraitReference{0};
+    std::string modalGroup;
+    std::vector<GameWidget> widgets;
+};
+struct GameUiState {
+    std::map<std::string,bool> groups;
+    std::map<std::string,std::string> text;
+    std::map<std::string,float> progress;
+    std::string hovered, pressed, focused;
+    std::set<std::string> clicks;
+};
 struct HudLine {
     std::string text;
     float x, y, size;
@@ -121,6 +143,8 @@ struct HudLine {
 struct Scene {
     // Play-session data only. Cleared on stop and excluded from scene files.
     std::vector<HudLine> hud;
+    GameCanvas canvas;
+    GameUiState ui;
     bool captureMouse = false;
     std::map<std::pair<std::string, int>, float> values;
     Atmosphere air;

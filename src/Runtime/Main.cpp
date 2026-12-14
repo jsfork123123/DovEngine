@@ -4,6 +4,7 @@
 #include <DovEngine/RHI.hpp>
 #include <DovEngine/Assets.hpp>
 #include <DovEngine/Audio.hpp>
+#include <DovEngine/GameUI.hpp>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <algorithm>
@@ -112,9 +113,11 @@ static int run(int argc, char **argv) {
     int measured = 0;
     bool paused = false;
     int count = 0;
+    bool uiMouseHeld = false;
     while (true) {
-        if (scene.captureMouse != SDL_GetWindowRelativeMouseMode(window.get()))
-            SDL_SetWindowRelativeMouseMode(window.get(), scene.captureMouse);
+        bool relative = scene.captureMouse && !GameUI::modal(scene);
+        if (relative != SDL_GetWindowRelativeMouseMode(window.get()))
+            SDL_SetWindowRelativeMouseMode(window.get(), relative);
         auto now = clock::now();
         float dt = std::min(.1f, std::chrono::duration<float>(now - last).count());
         last = now;
@@ -123,7 +126,28 @@ static int run(int argc, char **argv) {
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
                 return finish();
+            if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+                GameUI::pointer(scene,GameUI::Pointer::Cancel,{},1);
+                uiMouseHeld=false;
+            }
+            if (!relative && (e.type==SDL_EVENT_MOUSE_MOTION ||
+                ((e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP) &&
+                 e.button.button==SDL_BUTTON_LEFT))) {
+                int width=0,height=0;
+                if (SDL_GetWindowSize(window.get(),&width,&height) && width>0 && height>0) {
+                    bool motion=e.type==SDL_EVENT_MOUSE_MOTION;
+                    auto event=motion ? GameUI::Pointer::Move : e.type==SDL_EVENT_MOUSE_BUTTON_DOWN
+                        ? GameUI::Pointer::Press : GameUI::Pointer::Release;
+                    auto point=motion ? glm::vec2(e.motion.x,e.motion.y) : glm::vec2(e.button.x,e.button.y);
+                    bool consumed=GameUI::pointer(scene,event,point/glm::vec2(width,height),float(width)/height);
+                    if (event==GameUI::Pointer::Press) uiMouseHeld=consumed;
+                    if (event==GameUI::Pointer::Release) uiMouseHeld=false;
+                    if (consumed) continue;
+                }
+            }
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+                if (e.key.key == SDLK_TAB || e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER)
+                    if (GameUI::keyboard(scene,e.key.key!=SDLK_TAB,(e.key.mod&SDL_KMOD_SHIFT)!=0)) continue;
                 if (e.key.key == SDLK_ESCAPE)
                     return finish();
                 if (!scripted && e.key.key == SDLK_SPACE)
@@ -154,12 +178,12 @@ static int run(int argc, char **argv) {
             keys.insert("CTRL");
         if (k[SDL_SCANCODE_LALT] || k[SDL_SCANCODE_RALT])
             keys.insert("ALT");
-        if (k[SDL_SCANCODE_TAB])
+        if (k[SDL_SCANCODE_TAB] && !GameUI::modal(scene))
             keys.insert("TAB");
         if (k[SDL_SCANCODE_BACKSPACE])
             keys.insert("BACKSPACE");
         auto buttons = SDL_GetMouseState(nullptr, nullptr);
-        if (buttons & SDL_BUTTON_LMASK)
+        if ((buttons & SDL_BUTTON_LMASK) && !uiMouseHeld && !GameUI::modal(scene))
             keys.insert("MOUSELEFT");
         if (buttons & SDL_BUTTON_RMASK)
             keys.insert("MOUSERIGHT");
@@ -167,7 +191,7 @@ static int run(int argc, char **argv) {
             keys.insert("MOUSEMIDDLE");
         if (k[SDL_SCANCODE_SPACE])
             keys.insert("SPACE");
-        if (k[SDL_SCANCODE_RETURN])
+        if (k[SDL_SCANCODE_RETURN] && !GameUI::modal(scene))
             keys.insert("ENTER");
         if (k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT])
             keys.insert("SHIFT");

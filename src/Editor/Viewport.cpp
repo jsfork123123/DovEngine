@@ -1,3 +1,4 @@
+#include <DovEngine/GameUI.hpp>
 #include "Viewport.hpp"
 #include <QMouseEvent>
 #include <QTimer>
@@ -225,7 +226,7 @@ void Viewport::paintEvent(QPaintEvent *) {
         }
         QElapsedTimer cpu;cpu.start();
         auto f = compose(scene, cam, transform, float(width()) / height(), !game && grid,
-                         rhi->indexed() && (game || !wire),graphics,game||wire?0:debugMode);
+                         rhi->indexed() && (game || !wire),graphics,game||wire?0:debugMode,game);
         vp = f.vp;
         auto tris = f.triangles();
         if (!native || !game)
@@ -290,7 +291,13 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     last = origin = e->position();
     mouseReady = true;
     mouseButtons = e->buttons();
-    if (game && scene.captureMouse && !captured) {
+    if (game && gameUiInput && !captured && e->button()==Qt::LeftButton && width()>0 && height()>0 &&
+        (!scene.captureMouse || GameUI::modal(scene))) {
+        uiMouseHeld=GameUI::pointer(scene,GameUI::Pointer::Press,
+            {float(last.x()/width()),float(last.y()/height())},float(width())/height());
+        if (uiMouseHeld) return;
+    }
+    if (game && scene.captureMouse && !GameUI::modal(scene) && !captured) {
         captured = true;
         setCursor(Qt::BlankCursor);
         last = rect().center();
@@ -324,7 +331,15 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
 }
 void Viewport::mouseMoveEvent(QMouseEvent *e) {
     if (game) {
-        if (scene.captureMouse && !captured) return;
+        if (gameUiInput && !captured && width()>0 && height()>0 &&
+            (!scene.captureMouse || GameUI::modal(scene)) &&
+            GameUI::pointer(scene,GameUI::Pointer::Move,
+                {float(e->position().x()/width()),float(e->position().y()/height())},float(width())/height())) {
+            last=e->position();
+            mouseReady=true;
+            return;
+        }
+        if (scene.captureMouse && !captured && !GameUI::modal(scene)) return;
         if (hasFocus() && mouseReady) {
             auto delta = e->position() - last;
             mouseDelta += glm::vec2(float(delta.x()), float(delta.y()));
@@ -388,6 +403,11 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
 }
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
     mouseButtons = e->buttons();
+    if (game && gameUiInput && !captured && e->button()==Qt::LeftButton && width()>0 && height()>0) {
+        GameUI::pointer(scene,GameUI::Pointer::Release,
+            {float(e->position().x()/width()),float(e->position().y()/height())},float(width())/height());
+        uiMouseHeld=false;
+    }
     if (dragging >= 0) {
         dragging = -1;
         if (changed)
@@ -415,6 +435,11 @@ void Viewport::focusSelection() {
     update();
 }
 void Viewport::keyPressEvent(QKeyEvent *e) {
+    if (game && gameUiInput && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter) &&
+        GameUI::modal(scene)) {
+        if (!e->isAutoRepeat()) GameUI::keyboard(scene,true);
+        return;
+    }
     if (captured && e->key() == Qt::Key_Escape) {
         resetInput();
         return;
@@ -431,6 +456,8 @@ void Viewport::keyReleaseEvent(QKeyEvent *e) {
 void Viewport::resetInput() {
     if (captured) unsetCursor();
     captured = false;
+    uiMouseHeld=false;
+    GameUI::pointer(scene,GameUI::Pointer::Cancel,{},1);
     keys.clear();
     mouseDelta = glm::vec2(0);
     mouseReady = false;
@@ -441,13 +468,15 @@ void Viewport::focusOutEvent(QFocusEvent *) {
 }
 void Viewport::leaveEvent(QEvent *e) {
     mouseReady = false;
+    scene.ui.hovered.clear();
     QWidget::leaveEvent(e);
 }
 bool Viewport::focusNextPrevChild(bool next) {
+    if (game && gameUiInput && hasFocus() && GameUI::keyboard(scene,false,!next)) return true;
     return game && hasFocus() ? false : QWidget::focusNextPrevChild(next);
 }
 glm::vec2 Viewport::takeMouseDelta() {
-    if (captured && !scene.captureMouse) resetInput();
+    if (captured && (!scene.captureMouse || GameUI::modal(scene))) resetInput();
     auto delta = mouseDelta;
     mouseDelta = glm::vec2(0);
     return game && hasFocus() ? delta : glm::vec2(0);
@@ -470,7 +499,7 @@ Script::Keys Viewport::input() const {
         result.insert("TAB");
     if (keys.contains(Qt::Key_Backspace))
         result.insert("BACKSPACE");
-    if (mouseButtons.testFlag(Qt::LeftButton))
+    if (mouseButtons.testFlag(Qt::LeftButton) && !uiMouseHeld && !GameUI::modal(scene))
         result.insert("MOUSELEFT");
     if (mouseButtons.testFlag(Qt::RightButton))
         result.insert("MOUSERIGHT");

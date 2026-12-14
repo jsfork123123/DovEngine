@@ -334,6 +334,41 @@ struct Context {
                 scene.values[key]=value;
                 break;
             }
+            case Op::UiClicked:
+                num(float(scene.ui.clicks.contains(op.text)));
+                break;
+            case Op::UiShow: {
+                auto show = pop().x != 0;
+                if (!std::ranges::any_of(scene.canvas.widgets,[&](auto &w){return w.group==op.text;}))
+                    error("Unknown UI group '" + op.text + "'");
+                scene.ui.groups[op.text]=show;
+                break;
+            }
+            case Op::UiProgress:
+            case Op::UiText: {
+                auto split=op.text.find('\0');
+                auto id=op.text.substr(0,split);
+                auto widget=std::ranges::find(scene.canvas.widgets,id,&GameWidget::id);
+                if (widget==scene.canvas.widgets.end()) error("Unknown UI widget '" + id + "'");
+                if (op.op==Op::UiProgress) {
+                    if (widget->kind!=WidgetKind::Progress) error("UI.progress requires a progress bar");
+                    float value=pop().x;
+                    if (!std::isfinite(value)) error("Invalid progress");
+                    scene.ui.progress[id]=std::clamp(value,0.f,1.f);
+                } else {
+                    if (widget->kind!=WidgetKind::Text && widget->kind!=WidgetKind::Button)
+                        error("UI.text requires text or a button");
+                    auto caption=op.text.substr(split+1);
+                    if (op.target) {
+                        auto value=pop().x;
+                        if (!std::isfinite(value)) error("Invalid UI text value");
+                        if (auto mark=caption.find("{}"); mark!=caption.npos)
+                            caption.replace(mark,2,std::to_string(int(std::clamp(value,-1e7f,1e7f))));
+                    }
+                    scene.ui.text[id]=caption.substr(0,160);
+                }
+                break;
+            }
             case Op::Hud: {
                 float number=pop().x;
                 Vec3 color=pop();
@@ -600,7 +635,7 @@ World::World() : state(std::make_unique<State>()) {}
 World::~World() = default;
 void World::start(Scene &s, const fs::path &dir, const SourceOverrides &overrides) {
     state = std::make_unique<State>();
-    s.values.clear(); s.hud.clear(); s.audioCommands.clear(); s.captureMouse=false;
+    s.values.clear(); s.hud.clear(); s.audioCommands.clear(); s.ui={}; s.captureMouse=false;
     std::map<std::string, Code> cache;
     for (const auto &o : s.objects) {
         if (!s.scripts.contains(o.id))
@@ -658,6 +693,7 @@ void World::advance(Scene &s, float dt, const Keys &down, glm::vec2 mouseDelta) 
     state->mouse = mouseDelta;
     run("update", dt);
     run("lateUpdate", dt);
+    s.ui.clicks.clear();
     state->mouse = glm::vec2(0);
 }
 void World::stop(Scene &s) {
@@ -668,7 +704,7 @@ void World::stop(Scene &s) {
             state->call(s, ins, "onDestroy");
         }
     state->instances.clear();
-    s.values.clear(); s.hud.clear(); s.audioCommands.clear(); s.captureMouse=false;
+    s.values.clear(); s.hud.clear(); s.audioCommands.clear(); s.ui={}; s.captureMouse=false;
 }
 int World::errors() const {
     return int(state->failures.size());

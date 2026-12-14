@@ -7,6 +7,8 @@ using J = nlohmann::json;
 Scene makeSkyPilot();
 Scene physicsLab();
 Scene audioLab();
+Scene uiLab();
+void writeUiLab(const fs::path &assets);
 void generateAudioLabClip(const fs::path &directory);
 void writePhysicsLabScripts(const fs::path &scripts);
 void writePilotScripts(const fs::path &directory);
@@ -59,6 +61,7 @@ Project Project::create(const fs::path &base, std::string n, std::string type, s
     if (type == "First Person Shooter") installGameplay(folder / "Assets" / "Scripts");
     if (type == "Physics Lab") writePhysicsLabScripts(folder / "Assets/Scripts");
     if (type == "Audio Lab") generateAudioLabClip(folder / "Assets/Audio");
+    if (type == "Game UI Lab") writeUiLab(folder / "Assets");
     if (type == "Sky Pilot")
         writePilotScripts(folder / "Assets" / "Scripts");
     write(p.mainScene(), scene.serialize());
@@ -82,6 +85,7 @@ Project Project::duplicate(const fs::path &base, std::string n) const {
 }
 Scene Project::sample(std::string type) {
     if (type == "Audio Lab") return audioLab();
+    if (type == "Game UI Lab") return uiLab();
     if (type == "Physics Lab") return physicsLab();
     if (type == "First Person Shooter") return firstPersonScene();
     if (type == "Sky Pilot")

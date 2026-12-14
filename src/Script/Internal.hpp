@@ -59,6 +59,7 @@ enum class Op {
     Print,
     Raycast, Random, Find, Self, WorldPosition, WorldForward, GetValue, SetValue, Hud, Capture,
     PlayAudio, StopAudio,
+    UiClicked, UiShow, UiText, UiProgress,
     PrintVec
 };
 enum Builtin {

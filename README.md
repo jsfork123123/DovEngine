@@ -1,6 +1,8 @@
 # DovEngine 2.3.0 · Vulkan development build
 
 [DovPhysics 2.3 and the Physics Lab template](docs/DovPhysics-2.3.md)
+[Game UI canvas, menus and responsive layout](docs/GameUI.md)
+
 [Audio Listener, Audio Source and Audio Lab](docs/DovAudio.md)
 
 

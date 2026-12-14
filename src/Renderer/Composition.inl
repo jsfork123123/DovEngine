@@ -1,7 +1,7 @@
 // Final screen pass. Keep the low-cost direct path when no processing is requested.
 struct ScenePipelines {
     VkRenderPass pass{};
-    VkPipeline opaque{}, blend{};
+    VkPipeline opaque{}, blend{}, canvas{};
 };
 ScenePipelines variants[9]{};
 int resolveAA(int requested) const {
@@ -37,6 +37,7 @@ void closeComposition() {
     for (auto &hdr : variants) {
         vkDestroyPipeline(dev, hdr.opaque, nullptr);
         vkDestroyPipeline(dev, hdr.blend, nullptr);
+        vkDestroyPipeline(dev, hdr.canvas, nullptr);
         vkDestroyRenderPass(dev, hdr.pass, nullptr);
     }
     vkDestroyPipeline(dev, multisampleScreen, nullptr);
@@ -113,6 +114,8 @@ void scenePass(ScenePipelines &out, VkGraphicsPipelineCreateInfo pc, VkSampleCou
     VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &out.opaque));
     depthState.depthWriteEnable = VK_FALSE;
     VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &out.blend));
+    depthState.depthTestEnable = VK_FALSE;
+    VK_OK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pc, nullptr, &out.canvas));
 }
 void initComposition(VkGraphicsPipelineCreateInfo pc) {
     VkFormatProperties props{};

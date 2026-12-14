@@ -52,6 +52,7 @@ class Viewport final : public QWidget {
     Id selected;
     int tool = 0;
     bool captured = false;
+    bool uiMouseHeld = false;
     bool game = false, grid = true, snap = false, local = false, wire = false;
     std::function<void(Id)> select;
     std::function<void()> changed;
@@ -63,6 +64,7 @@ class Viewport final : public QWidget {
     std::string device() const { return rhi->device(); }
     Script::Keys input() const;
     glm::vec2 takeMouseDelta();
+    bool gameUiInput = false;
     void resetInput();
     void focusSelection();
     void moveKeys(float seconds);

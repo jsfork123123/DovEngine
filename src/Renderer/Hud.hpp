@@ -3,7 +3,7 @@
 #include <cctype>
 namespace Dov {
 // Five columns per glyph, LSB at the top. Use the same overlay stream as the viewport tools.
-inline void drawHud(Frame &frame, const HudLine &label, float aspect) {
+inline glm::uvec3 textPixels(Frame &frame, std::string_view text, Vec3 ink, unsigned background) {
     static constexpr std::string_view chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-:/.[ ]";
     static constexpr unsigned char font[][5] = {{126, 9, 9, 9, 126},
                                                 {127, 73, 73, 73, 54},
@@ -50,13 +50,12 @@ inline void drawHud(Frame &frame, const HudLine &label, float aspect) {
                                                 {},
                                                 {0, 65, 65, 127, 0}};
     static_assert(std::size(font) == chars.size());
-    unsigned w = unsigned(label.text.size()) * 6 + 3, h = 11;
+    unsigned w = unsigned(text.size()) * 6 + 3, h = 11;
     glm::uvec3 range{uint32_t(frame.texels.size()), w, h};
-    bool cross = label.text == "+";
-    frame.texels.resize(range.x + w * h, cross ? 0u : 0xef1c1411u);
-    auto color = glm::packUnorm4x8(glm::vec4(label.color, 1));
-    for (size_t i = 0; i < label.text.size(); i++) {
-        auto k = chars.find(char(std::toupper(static_cast<unsigned char>(label.text[i]))));
+    frame.texels.resize(range.x + w * h, background);
+    auto color = glm::packUnorm4x8(glm::vec4(ink, 1));
+    for (size_t i = 0; i < text.size(); i++) {
+        auto k = chars.find(char(std::toupper(static_cast<unsigned char>(text[i]))));
         if (k == chars.npos)
             continue;
         for (unsigned x = 0; x < 5; x++)
@@ -64,7 +63,12 @@ inline void drawHud(Frame &frame, const HudLine &label, float aspect) {
                 if (font[k][x] & (1 << y))
                     frame.texels[range.x + (2 + y) * w + 2 + 6 * i + x] = color;
     }
-    float width = label.size * w / h / aspect;
+    return range;
+}
+inline void drawHud(Frame &frame, const HudLine &label, float aspect) {
+    bool cross = label.text == "+";
+    auto range = textPixels(frame,label.text,label.color,cross ? 0u : 0xef1c1411u);
+    float width = label.size * range.y / range.z / aspect;
     for (int k : {0, 1, 3, 3, 2, 0}) {
         glm::vec2 uv{float(k & 1), float(k >> 1)};
         Vec3 p{2 * (label.x + width * (uv.x - (cross ? .5f : 0.f))) - 1,

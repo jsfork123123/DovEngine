@@ -1,3 +1,4 @@
+#include "CanvasEditor.hpp"
 #include "../Hub/Package.hpp"
 #include "../Hub/FirstPerson.hpp"
 #include "Editor.hpp"
@@ -288,6 +289,10 @@ void Editor::toolbar() {
             if(!item.isEmpty())choose(ids.at(entries.indexOf(item)));
         });
     }
+    action(window, "Game UI…", {}, [this] {
+        if (playing) throw std::runtime_error("Stop Play Mode before editing Game UI.");
+        if (editCanvas(this,scene.canvas,project.root()/"Assets/Textures")) commit();
+    });
     action(window, "Reset layout", {}, [this] { restoreState(defaultState); });
     tools = addToolBar("Tools");
     tools->setObjectName("tools");
@@ -848,6 +853,7 @@ void Editor::run(bool start) {
         log("Stopped. Scene restored.");
     }
     playing = start;
+    view->gameUiInput = start;
     paused = false;
     view->resetInput();
     tabs->setCurrentIndex(start ? 1 : 0);

@@ -211,6 +211,12 @@ class Compiler {
                 .text = key;
             return Num;
         }
+        if (name == "UI.clicked") {
+            auto id=t.literal();
+            t.expect(")");
+            emitOp(Op::UiClicked,t).text=id;
+            return Num;
+        }
         if (name == "Scene.find" || name == "State.get") {
             auto key = t.literal();
             if (name == "State.get") {
@@ -327,6 +333,24 @@ class Compiler {
                 if (expr(t) != Num) t.fail("Expected a boolean");
                 t.expect(")");
                 emitOp(Op::Capture, t);
+            } else if (t.peek()=="UI.show" || t.peek()=="UI.progress" || t.peek()=="UI.text") {
+                auto method=t.next();
+                t.expect("(");
+                auto id=t.literal();
+                t.expect(",");
+                if (method=="UI.text") {
+                    auto caption=t.literal();
+                    bool formatted=t.take(",");
+                    if (formatted && expr(t)!=Num) t.fail("Expected numeric text value");
+                    t.expect(")");
+                    auto &instruction=emitOp(Op::UiText,t);
+                    instruction.text=id+'\0'+caption;
+                    instruction.target=formatted;
+                } else {
+                    if (expr(t)!=Num) t.fail("Expected numeric argument");
+                    t.expect(")");
+                    emitOp(method=="UI.show" ? Op::UiShow : Op::UiProgress,t).text=id;
+                }
             } else if (t.peek()=="State.set" || t.peek()=="HUD.text") {
                 bool hud=t.next()=="HUD.text";
                 t.expect("(");
@@ -510,7 +534,7 @@ class Compiler {
 } // namespace
 std::vector<std::string> completions() {
     std::vector<std::string> names{"Input.getAxis", "Input.getKey", "Input.getKeyDown", "Input.getKeyUp",
-        "Scene.find", "Physics.raycast", "State.get", "State.set", "Input.capture", "Audio.play", "Audio.stop", "HUD.text", "Debug.log",
+        "Scene.find", "Physics.raycast", "State.get", "State.set", "Input.capture", "Audio.play", "Audio.stop", "UI.clicked", "UI.show", "UI.text", "UI.progress", "HUD.text", "Debug.log",
         "float", "bool", "private", "public", "override", "return", "while", "else", "class", "extends", "Behaviour",
         "start", "update", "fixedUpdate", "lateUpdate", "awake", "onEnable", "onDisable", "onDestroy"};
     for (const auto &group : contactEvents)

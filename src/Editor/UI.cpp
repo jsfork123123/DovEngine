@@ -238,7 +238,7 @@ std::optional<Project> hub(QString capture) {
     }));
     auto templ = new QComboBox;
     templ->addItems({"Sky Pilot", "Beacon Island", "Core Demo", "Empty 3D", "Empty 2D",
-                     "First Person Shooter", "Physics Lab", "Audio Lab"});
+                     "First Person Shooter", "Physics Lab", "Audio Lab", "Game UI Lab"});
     templ->setAccessibleName("Project template");
     right->addWidget(label("Template", "fieldLabel"));
     right->addWidget(templ);

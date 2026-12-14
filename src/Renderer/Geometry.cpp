@@ -1,3 +1,4 @@
+#include <DovEngine/GameUI.hpp>
 #include "Hud.hpp"
 #include <DovEngine/RHI.hpp>
 #include <DovEngine/Assets.hpp>
@@ -140,8 +141,9 @@ static std::shared_ptr<const IndexedMesh> indexedMesh(const Mesh &mesh) {
     }
     return meshes[mesh.shape] = data;
 }
+void drawCanvas(Frame &frame, const Scene &scene, float aspect);
 Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect, bool grid, bool indexed,
-              const Graphics &graphics, int debug) {
+              const Graphics &graphics, int debug, bool gameUi) {
     std::map<std::pair<const IndexedMesh *, MaterialTextures>, size_t> groups;
     std::map<std::string, glm::uvec3> textures;
     Frame f;
@@ -387,6 +389,7 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
     }
     if (!grid)
         for (const auto &line : s.hud) drawHud(f, line, aspect);
+    if (gameUi && !grid && !debug) drawCanvas(f, s, aspect);
     return f;
 }
 std::optional<Id> pick(const Scene &s, const Mat4 &vp, glm::vec2 ndc) {

@@ -44,7 +44,7 @@ class GL final : public DovRHI {
                                                     X(decltype(&::glViewport),                               \
                                                       glViewport) X(decltype(&::glClearColor), glClearColor) \
                                                         X(decltype(&::glClear),                              \
-                                                          glClear) X(decltype(&::glEnable), glEnable)        \
+                                                          glClear) X(decltype(&::glEnable), glEnable) X(decltype(&::glDisable), glDisable) X(decltype(&::glBlendFunc), glBlendFunc)        \
                                                             X(decltype(&::glDrawArrays), glDrawArrays) X(    \
                                                                 decltype(&::glReadPixels), glReadPixels)     \
                                                                 X(decltype(&::glGetString), glGetString)     \
@@ -145,7 +145,16 @@ class GL final : public DovRHI {
         glUniformMatrix4fv(0, 1, GL_FALSE, &f.vp[0][0]);
         glBufferData(GL_ARRAY_BUFFER, f.vertices.size() * sizeof(Vertex), f.vertices.data(), GL_STREAM_DRAW);
         glBufferData(GL_SHADER_STORAGE_BUFFER, f.texels.size() * 4, f.texels.data(), GL_STREAM_DRAW);
-        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(f.vertices.size()));
+        const auto worldVertices = f.vertices.size() - f.canvasVertices;
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(worldVertices));
+        if (f.canvasVertices) {
+            glDisable(GL_DEPTH_TEST);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDrawArrays(GL_TRIANGLES, static_cast<GLint>(worldVertices), static_cast<GLsizei>(f.canvasVertices));
+            glDisable(GL_BLEND);
+            glEnable(GL_DEPTH_TEST);
+        }
         glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, image.pixels.data());
         if (auto err = glGetError())
             throw std::runtime_error("OpenGL error " + std::to_string(err));

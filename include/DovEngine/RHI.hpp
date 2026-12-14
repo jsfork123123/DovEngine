@@ -73,6 +73,7 @@ struct Frame {
     Mat4 vp{1};
     Vec3 clear{};
     std::vector<Vertex> vertices;
+    size_t canvasVertices = 0; // Canvas quads are the suffix of vertices.
     std::vector<uint32_t> texels{0u};
     int visible = 0, culled = 0;
 };
@@ -102,6 +103,6 @@ std::unique_ptr<DovRHI> vulkan(bool validation = false, Surface surface = {});
 // Vulkan is the supported default. Auto is a legacy alias; OpenGL is deprecated.
 std::unique_ptr<DovRHI> renderer(std::string api = "Vulkan", Surface surface = {});
 Frame compose(const Scene &, const Camera &, const Mat4 &cameraTransform, float aspect, bool grid = false,
-              bool indexed = false,const Graphics &graphics={},int debug=0);
+              bool indexed = false,const Graphics &graphics={},int debug=0,bool gameUi=true);
 std::optional<Id> pick(const Scene &, const Mat4 &vp, glm::vec2 ndc);
 } // namespace Dov

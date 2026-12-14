@@ -267,7 +267,8 @@ void main(){
     if(info.y!=0u){
         uvec2 p=uvec2(clamp(uv,vec2(0),vec2(1))*vec2(info.yz-1u)+0.5);
         texel=unpackUnorm4x8(pixels[info.x+p.y*info.y+p.x]);
-        if(surface.x < -2.5){if(texel.a<.001)discard;
+        if(surface.x < -2.5){if(surface.x < -3.5)texel.a*=surface.y;
+            if(texel.a<.001)discard;
 #ifdef VULKAN
             if(linearTarget)texel.rgb=decodeSRGB(texel.rgb);
 #endif
