@@ -77,6 +77,8 @@ struct Context {
             error("renderer.color requires a Mesh Renderer");
         case Gravity: return scene.gravity;
         case MotionVelocity: return localMotion().velocity;
+        case MotionForce: return localMotion().force;
+        case MotionImpulse: return localMotion().impulse;
         case MotionAcceleration: return localMotion().acceleration;
         case Ambient: return scene.ambient;
         case LightColor:
@@ -139,6 +141,9 @@ struct Context {
         switch (r.slot) {
         case MouseX: return Vec3(mouse.x);
         case MouseY: return Vec3(mouse.y);
+        case Friction:
+            if (!scene.collisions.contains(self.id)) error("friction requires Collision");
+            return Vec3(scene.collisions.at(self.id).friction);
         case MotionMass: return Vec3(localMotion().mass);
         case UseGravity: return Vec3(float(localMotion().useGravity));
         case SyncSun: return Vec3(float(scene.air.sync));
@@ -187,6 +192,9 @@ struct Context {
         case CameraSize: localCamera().orthoSize = glm::clamp(v.x, .01f, 100000.f); return;
         case Roughness: case Metallic: case Clouds:
             scalar(r.slot) = glm::clamp(v.x, 0.f, 1.f); return;
+        case Friction:
+            if (!scene.collisions.contains(self.id)) error("friction requires Collision");
+            scene.collisions.at(self.id).friction = glm::clamp(v.x, 0.f, 2.f); return;
         case MotionMass:
             if (v.x <= 0) error("Mass must be positive");
             localMotion().mass = v.x;

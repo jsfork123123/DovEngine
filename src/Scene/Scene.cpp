@@ -240,10 +240,25 @@ std::string Scene::serialize() const {
         if (motion.contains(i)) {
             const auto &m = motion.at(i);
             j["motion"] = {{"mass", m.mass}, {"velocity", arr(m.velocity)},
-                           {"acceleration", arr(m.acceleration)}, {"gravity", m.useGravity}};
+                           {"acceleration", arr(m.acceleration)}, {"gravity", m.useGravity},
+                           {"force", arr(m.force)}, {"impulse", arr(m.impulse)}};
         }
-        if (collisions.contains(i))
-            j["collision"] = {{"enabled", collisions.at(i).enabled}};
+        if (collisions.contains(i)) {
+            const auto &c = collisions.at(i);
+            auto &out = j["collision"];
+            out = {{"enabled", c.enabled}, {"friction", c.friction}};
+            for (const auto &box : c.boxes) {
+                J parts = J::array();
+                for (const auto &part : box.parts) {
+                    J matrix = J::array();
+                    for (int k = 0; k < 16; ++k)
+                        matrix.push_back(part.basis[k / 4][k % 4]);
+                    parts.push_back({{"shape", int(part.shape)}, {"matrix", matrix}});
+                }
+                out["boxes"].push_back({{"position", arr(box.pose.position)}, {"rotation", arr(box.pose.rotation)},
+                                        {"scale", arr(box.pose.scale)}, {"parts", parts}});
+            }
+        }
         if (spins.contains(i))
             j["spin"] = arr(spins.at(i).degrees);
         if(volumes.contains(i))j["postVolume"]=encodePost(volumes.at(i));
@@ -348,9 +363,44 @@ Scene Scene::parse(std::string_view data) {
             if (!(mass > 0 && std::isfinite(mass)))
                 throw std::runtime_error("Mass must be positive and finite");
             s.motion[id] = {mass, vec(v.at("velocity")), vec(v.at("acceleration")), v.value("gravity", true)};
+            if (v.contains("force")) s.motion[id].force = vec(v.at("force"));
+            if (v.contains("impulse")) s.motion[id].impulse = vec(v.at("impulse"));
         }
-        if (j.contains("collision"))
-            s.collisions[id] = {j.at("collision").value("enabled", true)};
+        if (j.contains("collision")) {
+            auto &c = s.collisions[id];
+            const auto &data = j.at("collision");
+            c.enabled = data.value("enabled", true);
+            c.friction = data.value("friction", 0.f);
+            if (!(c.friction >= 0 && c.friction <= 2)) throw std::runtime_error("Invalid friction");
+            if (data.contains("boxes")) {
+                c.boxes.clear();
+                for (const auto &entry : data.at("boxes").get_ref<const J::array_t &>()) {
+                    auto &box = c.boxes.emplace_back();
+                    box.pose.position = vec(entry.at("position"));
+                    box.pose.rotation = vec(entry.at("rotation"));
+                    box.pose.scale = vec(entry.at("scale"));
+                    if (glm::any(glm::lessThanEqual(box.pose.scale, Vec3(0))))
+                        throw std::runtime_error("Invalid hitbox dimensions");
+                    box.parts.clear();
+                    for (const auto &item : entry.at("parts").get_ref<const J::array_t &>()) {
+                        int shape = item.at("shape");
+                        const auto &matrix = item.at("matrix");
+                        if (shape < 0 || shape > 3 || matrix.size() != 16)
+                            throw std::runtime_error("Invalid collider part");
+                        auto &part = box.parts.emplace_back();
+                        part.shape = Shape(shape);
+                        for (int k = 0; k < 16; ++k) {
+                            float value = matrix.at(k);
+                            if (!std::isfinite(value) || (k % 4 == 3 && value != float(k == 15)))
+                                throw std::runtime_error("Invalid collider transform");
+                            part.basis[k / 4][k % 4] = value;
+                        }
+                    }
+                    if (box.parts.empty()) throw std::runtime_error("Empty hitbox");
+                }
+                if (c.boxes.empty()) throw std::runtime_error("Empty Collision");
+            }
+        }
         if (j.contains("spin"))
             s.spins[id] = {vec(j.at("spin"))};
         if(j.contains("postVolume"))s.volumes[id]=decodePost(j.at("postVolume"));

@@ -1,4 +1,5 @@
 #include "Editor.hpp"
+#include "Hitboxes.hpp"
 namespace Dov {
 void Editor::updatePreview() {
     if (!materialBall || playing || !scene.meshes.contains(selection))
@@ -460,6 +461,8 @@ void Editor::inspect() {
         mass->addWidget(label("Mass (kg)", "muted"));
         number(mass, m.mass, .001, 100000, .1);
         vector("Velocity (m/s)", m.velocity);
+        vector("Force (N)", m.force);
+        vector("Impulse (N·s, next tick)", m.impulse);
         vector("Acceleration (m/s²)", m.acceleration);
         auto gravity = new QCheckBox("Use scene gravity");
         gravity->setChecked(m.useGravity);
@@ -486,10 +489,20 @@ void Editor::inspect() {
             scene.collisions.at(id).enabled = value;
             commit(false);
         });
-        auto hint =
-            label("Unit box scaled by Transform. Blocks movement of other Collision objects.", "muted");
-        hint->setWordWrap(true);
-        layout->addWidget(hint);
+        auto line = row();
+        line->addWidget(label("Friction", "muted"));
+        number(line, scene.collisions.at(id).friction, 0, 2, .05);
+        auto edit = button("Edit hitboxes…", [this, id] {
+            guard(this, [&] {
+                auto copy = scene.collisions.at(id);
+                if (editHitboxes(this, scene, id, copy)) {
+                    scene.collisions.at(id) = std::move(copy);
+                    commit();
+                }
+            });
+        });
+        edit->setEnabled(!playing);
+        layout->addWidget(edit);
     }
     if (scene.scripts.contains(id)) {
         for (size_t index = 0; index < scene.scripts.at(id).size(); ++index) {

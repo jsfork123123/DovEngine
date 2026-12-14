@@ -1,14 +1,109 @@
 #include <DovEngine/Physics.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cfloat>
 namespace Dov::Physics {
+struct Solid {
+    Aabb box{Vec3(FLT_MAX), Vec3(-FLT_MAX)};
+    std::vector<Vec3> points, normals, edges;
+    float friction;
+};
+static void direction(std::vector<Vec3> &axes, Vec3 v) {
+    float length = glm::length(v);
+    if (length == 0)
+        return;
+    v /= length;
+    for (auto a : axes)
+        if (std::abs(glm::dot(a, v)) > .999999f)
+            return;
+    axes.push_back(v);
+}
+static void append(std::vector<Solid> &out, const Mat4 &world, const Collision &c) {
+    for (auto &box : c.boxes)
+        for (auto &part : box.parts) {
+            const auto &mesh = hull(part.shape);
+            auto transform = world * box.pose.matrix() * part.basis;
+            auto &solid = out.emplace_back();
+            solid.friction = c.friction;
+            auto &p = solid.points;
+            p.reserve(mesh.points.size());
+            for (auto v : mesh.points) {
+                p.emplace_back(transform * glm::vec4(v, 1));
+                solid.box.min = glm::min(solid.box.min, p.back());
+                solid.box.max = glm::max(solid.box.max, p.back());
+            }
+            for (auto &face : mesh.faces) {
+                direction(solid.normals, glm::cross(p[face[1]] - p[face[0]], p[face[2]] - p[face[0]]));
+                auto last = face.back();
+                for (auto i : face) {
+                    direction(solid.edges, p[i] - p[last]);
+                    last = i;
+                }
+            }
+        }
+}
 Aabb bounds(const Scene &scene, const Id &id) {
-    const auto world = scene.world(id);
-    const Vec3 center(world[3]);
-    const Vec3 extent = .5f * (glm::abs(Vec3(world[0])) +
-                               glm::abs(Vec3(world[1])) +
-                               glm::abs(Vec3(world[2])));
-    return {center - extent, center + extent};
+    std::vector<Solid> parts;
+    if (scene.collisions.contains(id))
+        append(parts, scene.world(id), scene.collisions.at(id));
+    else
+        append(parts, scene.world(id), Collision{});
+    auto result = parts.front().box;
+    for (auto &s : parts) {
+        result.min = glm::min(result.min, s.box.min);
+        result.max = glm::max(result.max, s.box.max);
+    }
+    return result;
+}
+static std::pair<float, float> project(const Solid &s, Vec3 n) {
+    float lo = FLT_MAX, hi = -FLT_MAX;
+    for (auto p : s.points) {
+        float x = glm::dot(p, n);
+        lo = std::min(lo, x);
+        hi = std::max(hi, x);
+    }
+    return {lo, hi};
+}
+// Sweep convex parts by intersecting the travel intervals on all separating axes.
+static float limit(const Solid &a, const Solid &b, int axis, float step) {
+    Aabb range = a.box;
+    range.min[axis] += std::min(0.f, step);
+    range.max[axis] += std::max(0.f, step);
+    if (!overlaps(range, b.box))
+        return step;
+    float enter = -FLT_MAX, leave = FLT_MAX;
+    auto test = [&](Vec3 n) {
+        float len = glm::length(n);
+        if (len < 1e-6f)
+            return true;
+        n /= len;
+        auto [lo, hi] = project(a, n);
+        auto [left, right] = project(b, n);
+        float speed = n[axis] * step;
+        if (std::abs(speed) < 1e-8f)
+            return hi > left + 1e-6f && right > lo + 1e-6f;
+        float start = (left - hi) / speed, end = (right - lo) / speed;
+        if (start > end)
+            std::swap(start, end);
+        enter = std::max(enter, start);
+        leave = std::min(leave, end);
+        return enter < leave && leave > 0 && enter < 1;
+    };
+    for (auto n : a.normals)
+        if (!test(n))
+            return step;
+    for (auto n : b.normals)
+        if (!test(n))
+            return step;
+    for (auto u : a.edges)
+        for (auto v : b.edges)
+            if (!test(glm::cross(u, v)))
+                return step;
+    if (enter < 0) {
+        float centers = (b.box.min[axis] + b.box.max[axis]) - (a.box.min[axis] + a.box.max[axis]);
+        return centers * step > 0 ? 0.f : step;
+    }
+    return enter * step;
 }
 static bool intersectsAxis(const Aabb &a, const Aabb &b, int axis) {
     return a.min[axis] < b.max[axis] && a.max[axis] > b.min[axis];
@@ -36,40 +131,40 @@ static void sweep(Scene &s, const Id &id, Vec3 target, Vec3 *velocity) {
         return;
     const Vec3 desired = basis * (target - original);
     Vec3 applied(0);
-    auto moving = bounds(s, id);
-    std::vector<Aabb> obstacles;
+    std::vector<Solid> moving, obstacles;
+    append(moving, s.world(id), s.collisions.at(id));
     for (const auto &[other, collision] : s.collisions) {
         if (other == id || !collision.enabled || !s.contains(other) || !s.enabled(other) ||
             ancestor(s, id, other) || ancestor(s, other, id))
             continue;
-        obstacles.push_back(bounds(s, other));
+        append(obstacles, s.world(other), collision);
     }
     for (int axis = 0; axis < 3; ++axis) {
         float step = desired[axis];
         if (step == 0)
             continue;
-        const int u = (axis + 1) % 3, v = (axis + 2) % 3;
-        for (const auto &wall : obstacles) {
-            if (!intersectsAxis(moving, wall, u) || !intersectsAxis(moving, wall, v))
-                continue;
-            const float lo = moving.min[axis], hi = moving.max[axis];
-            const float wallLo = wall.min[axis], wallHi = wall.max[axis];
-            if (step > 0) {
-                if (hi <= wallLo)
-                    step = std::min(step, wallLo - hi);
-                else if (lo < wallHi && (lo + hi) < (wallLo + wallHi))
-                    step = 0; // Initial overlap: block motion deeper into the obstacle.
-            } else if (step < 0) {
-                if (lo >= wallHi)
-                    step = std::max(step, wallHi - lo);
-                else if (hi > wallLo && (lo + hi) > (wallLo + wallHi))
-                    step = 0;
+        float friction = 0;
+        for (auto &part : moving)
+            for (auto &wall : obstacles) {
+                float shorter = limit(part, wall, axis, step);
+                if (shorter != step) {
+                    step = shorter;
+                    friction = std::max(part.friction, wall.friction);
+                }
             }
+        for (auto &part : moving) {
+            part.box.min[axis] += step;
+            part.box.max[axis] += step;
+            for (auto &p : part.points)
+                p[axis] += step;
         }
-        moving.min[axis] += step;
-        moving.max[axis] += step;
-        if (velocity && step != desired[axis])
+        if (velocity && step != desired[axis]) {
+            float reduction = friction * std::abs((*velocity)[axis]);
             (*velocity)[axis] = 0;
+            float speed = glm::length(*velocity);
+            if (speed > 0 && reduction > 0)
+                *velocity *= std::max(0.f, 1.f - reduction / speed);
+        }
         applied[axis] = step;
     }
     object.transform.position = applied == desired ? target : original + glm::inverse(basis) * applied;
@@ -83,9 +178,9 @@ void step(Scene &s) {
         if (!s.enabled(id))
             continue;
         auto &object = s.at(id);
-        const Vec3 acceleration = m.acceleration + (m.useGravity ? s.gravity : Vec3(0));
+        const Vec3 acceleration = m.force / m.mass + m.acceleration + (m.useGravity ? s.gravity : Vec3(0));
         // Exact displacement for constant acceleration over one tick.
-        Vec3 delta = dt * (m.velocity + .5f * dt * acceleration);
+        Vec3 delta = dt * (m.velocity + m.impulse / m.mass + .5f * dt * acceleration);
         if (!object.parent.empty()) {
             auto basis = glm::mat3(s.world(object.parent));
             auto det = glm::determinant(basis);
@@ -93,7 +188,8 @@ void step(Scene &s) {
                 continue;
             delta = glm::inverse(basis) * delta;
         }
-        m.velocity += dt * acceleration;
+        m.velocity += m.impulse / m.mass + dt * acceleration;
+        m.impulse = Vec3(0);
         sweep(s, id, object.transform.position + delta, &m.velocity);
     }
 }

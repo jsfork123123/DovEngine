@@ -6,7 +6,13 @@ void step(Scene &scene);
 struct Aabb {
     Vec3 min, max;
 };
-// World-space conservative bounds of a local unit box centered on the object.
+struct Hull {
+    std::vector<Vec3> points;
+    std::vector<std::vector<unsigned>> faces;
+};
+const Hull &hull(Shape shape);
+void merge(Collision &collision, std::vector<size_t> selection);
+// World-space bounds of all collider parts.
 Aabb bounds(const Scene &scene, const Id &id);
 // Face contact is not penetration.
 bool overlaps(const Aabb &a, const Aabb &b);

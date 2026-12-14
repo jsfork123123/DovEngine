@@ -36,9 +36,21 @@ struct Motion {
     float mass = 1.f;
     Vec3 velocity{0}, acceleration{0}; // World units, independent of parent scale.
     bool useGravity = true;
+    Vec3 force{0}, impulse{0};
+};
+enum class Shape { Box, Cylinder, Pyramid, Sphere };
+struct Part {
+    Shape shape = Shape::Box;
+    Mat4 basis{1};
+};
+struct Hitbox {
+    Transform pose;
+    std::vector<Part> parts{Part{}};
 };
 struct Collision {
     bool enabled = true;
+    float friction = 0;
+    std::vector<Hitbox> boxes{Hitbox{}};
 };
 struct Spin {
     Vec3 degrees{0, 45, 0};

@@ -97,4 +97,27 @@ class Fall extends Behaviour:
         physics.gravity.y = -9.81
 ```
 
-The four motion properties require Motion on the scripted object. Mass is positive, in kg, and does not change free fall. This version does not simulate force exchange, angular dynamics, friction or bounce. Scene gravity affects every Motion component with gravity enabled.
+The motion properties require Motion on the scripted object. Mass is positive, in kg, and does not change free fall. This version does not simulate force exchange between bodies, angular dynamics or bounce. Scene gravity affects every Motion component with gravity enabled.
+
+### Forces, impulses and contact friction (0.2.19)
+
+Attach Motion and Collision to the scripted object and Collision to the floor.
+
+```dovscript
+class Push extends Behaviour:
+    override void start():
+        motion.mass = 2
+        motion.force = Vector3(4, 0, 0)
+        motion.impulse += Vector3(0, 6, 0)
+        collision.friction = 0.5
+```
+
+Force in newtons persists until reassigned. Set it to Vector3(0, 0, 0) to stop applying it. Impulses in N·s accumulate until the next active physics tick and then reset. Both use world axes. The example adds 2 m/s² along X and a one-time 3 m/s along Y before gravity.
+
+Friction ranges from 0 to 2 and defaults to 0. On a blocked world axis the larger contact coefficient times the lost normal speed reduces tangential speed down to zero. This applies to simulated motion. Scripted position changes still use collision sweeps directly.
+
+### Hitbox Editor
+
+In edit mode choose Collision → Edit hitboxes. Pick Box, Cylinder, Pyramid or Sphere and use Change shape for an existing primitive or Add for another. Select one to edit its local position, rotation and scale. Right-drag to orbit and scroll to zoom. Ctrl-click in the view or list and choose Merge to group the selection into one Custom collider. Its parts retain their transforms and gaps. Transform the group around the object origin. OK commits one undoable edit. Cancel discards changes.
+
+The physics solver and preview share convex geometry. Cylinders use 24 sides, spheres use 16 segments and 8 latitude bands. Motion sweeps X, Y and Z in order. This approximation can produce faceted contacts on curved surfaces.
