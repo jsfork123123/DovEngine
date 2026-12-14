@@ -12,6 +12,7 @@ struct Diagnostic : std::runtime_error {
 struct Program;
 using Code = std::shared_ptr<const Program>;
 Code compile(std::string_view text);
+std::vector<std::string> completions();
 const std::map<std::string, float> &fields(const Code &);
 fs::path location(const fs::path &directory, const std::string &filename);
 std::string source(const fs::path &directory, const std::string &filename);

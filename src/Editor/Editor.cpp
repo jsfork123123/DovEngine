@@ -1,3 +1,4 @@
+#include "../Hub/Package.hpp"
 #include "../Hub/FirstPerson.hpp"
 #include "Editor.hpp"
 #include <algorithm>
@@ -193,6 +194,37 @@ void Editor::toolbar() {
         fs::remove(old);
         browse();
     });
+    action(file, "Build Game…", QKeySequence("Ctrl+Shift+B"), [this] {
+        if (playing) throw std::runtime_error("Stop Play Mode before building");
+        auto parent = QFileDialog::getExistingDirectory(this, "Build Game / Select output parent folder",
+                                                       showPath(project.root() / "Builds"));
+        if (parent.isEmpty()) return;
+        auto name = q(project.name);
+        auto output = pathOf(parent) / pathOf(name);
+        for (int i=2; fs::exists(output); ++i)
+            output = pathOf(parent) / pathOf(name+"-"+QString::number(i));
+        save();
+#ifdef _WIN32
+        constexpr bool windows = true;
+#else
+        constexpr bool windows = false;
+#endif
+        auto exe = buildGame(project, pathOf(QCoreApplication::applicationDirPath()), output, windows);
+        QMessageBox::information(this, "Game built", "Start " + showPath(exe.filename()) +
+            "\nShare the entire folder, including GameData and libraries.\n" + showPath(output));
+        QDesktopServices::openUrl(QUrl::fromLocalFile(showPath(output)));
+    });
+    action(file, "Export Project…", {}, [this] {
+        if (playing) throw std::runtime_error("Stop Play Mode before exporting");
+        auto name = QFileDialog::getSaveFileName(this, "Export editable project",
+            showPath(project.root().parent_path()) + "/" + q(project.name) + ".dovpack",
+            "Dov project package (*.dovpack)");
+        if (name.isEmpty()) return;
+        if (!name.endsWith(".dovpack")) name += ".dovpack";
+        save();
+        packProject(project, pathOf(name));
+        statusBar()->showMessage("Project exported to " + name, 7000);
+    });
     action(file, "Open project folder", {},
            [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(showPath(project.root()))); });
     action(file, "Close", QKeySequence::Close, [this] { close(); });
@@ -260,7 +292,7 @@ void Editor::toolbar() {
     auto icon = label("");
     icon->setPixmap(logo().pixmap(28, 28));
     tools->addWidget(icon);
-    tools->addWidget(label("DovEngine  0.2.20", "brand"));
+    tools->addWidget(label("DovEngine  0.2.21", "brand"));
     tools->addSeparator();
     auto group = new QActionGroup(this);
     int index = 0;

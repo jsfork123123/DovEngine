@@ -79,7 +79,7 @@ On first activation each instance receives `awake()`, `onEnable()` and `start()`
 
 The engine supports multiple different scripts per object. Each attachment has its own fields, lifecycle and enabled state. Callbacks run in attachment order within each object. Duplicate filenames are rejected by the editor. Source files are limited to 64 KiB. A callback has a budget of 12,000 VM instructions. An error stops that instance for the session and prints a diagnostic. Check the Console, stop, fix the script and press Play again. All referenced files are compiled on Play, including disabled components. Keep the Scripts folder together with the scene when moving the project.
 
-Only the lifecycle methods above are supported. User-defined helper functions, physics callbacks, a breakpoint debugger and live code reload during Play are future work. The sample rings are visual markers. Sky Pilot demonstrates movement and sky controls without collision detection or scoring.
+See the 0.2.21 section for helper methods. Physics callbacks, a breakpoint debugger and live code reload during Play are future work. The sample rings are visual markers. Sky Pilot demonstrates movement and sky controls without collision detection or scoring.
 
 ## 0.2.18 · DovPhysics Motion
 
@@ -147,3 +147,30 @@ class Inspect extends Behaviour:
         if hit > 0:
             HUD.text("OBJECT {}", 0.04, 0.04, 0.04, Vector3(0, 1, 1), hit)
 ```
+
+## 0.2.21 · Helper methods and editor shortcuts
+
+A Behaviour can declare typed methods alongside its lifecycle events. Parameters and return values use float, bool or Vector3. Use void for commands, and end a value-returning method with an explicit return. Methods can be called before their definition. Only lifecycle events can use override. Recursion is rejected during execution. The maximum call depth is 32 and the instruction budget is shared with the event.
+
+```dovscript
+class Energy extends Behaviour:
+    private float charge = 2
+
+    override void start():
+        addEnergy(doubleValue(3))
+        Debug.log(charge)
+
+    float doubleValue(float n):
+        return n * 2
+
+    private void addEnergy(float amount):
+        charge = Math.clamp(charge + amount, 0, 10)
+```
+
+Ctrl+Space opens completions, Ctrl+G jumps to a line, Ctrl+/ toggles comments and Ctrl+F focuses Find. F3 advances to the next case-sensitive match. Replace all is one undo operation. The editor checks syntax after 350 ms of inactivity. Check navigates to the first diagnostic.
+
+## Sharing a project or a game
+
+In DovEditor for Windows x64, stop Play, save scripts and select File → Build Game (Ctrl+Shift+B). Choose a parent directory. Copy the complete generated folder, including GameData, notices and DLLs, then launch the project-named EXE. The runtime finds the initial scene relative to its own location. The player needs a working Vulkan driver. The current Windows dependency list targets the distributed MinGW x64 build. Linux builds use host libraries. Assets and scripts are readable.
+
+For editable projects use File → Export Project. The .dovpack contains the descriptor, Assets and ProjectSettings. DovHub → Import Project verifies entries and extracts a new folder. Cache and Builds are excluded. Both export commands save the scene first. The Windows ZIP includes an Italian guide and nine sample scripts under docs.

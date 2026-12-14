@@ -8,7 +8,7 @@ enum class Op {
     Store,
     Jump,
     BranchFalse,
-    Return,
+    Return, Call, ReturnValue,
     Vec,
     Add,
     Subtract,
@@ -85,7 +85,13 @@ struct Instruction {
     size_t target = 0;
 };
 using Block = std::vector<Instruction>;
+struct Function {
+    std::optional<Type> result;
+    std::vector<std::pair<std::string, Reference>> parameters;
+    Block body;
+};
 struct Program {
+    std::map<std::string, Function> functions;
     std::map<std::string, Block> events;
     std::map<std::string, float> exposed;
     std::map<std::string, int> overrides;

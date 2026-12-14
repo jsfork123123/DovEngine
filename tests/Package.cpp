@@ -1,0 +1,66 @@
+#include "Package.hpp"
+#include <DovEngine/Script.hpp>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <iostream>
+using namespace Dov;
+static void check(bool ok, const char *msg) {
+    if (!ok)
+        throw std::runtime_error(msg);
+}
+template <class F> void reject(F fn) {
+    try {
+        fn();
+    } catch (const std::exception &) {
+        return;
+    }
+    throw std::runtime_error("Expected rejection");
+}
+int main(int argc, char **argv) {
+    if (argc == 4) {
+        buildGame(Project::open(argv[1]), argv[2], argv[3], true);
+        return 0;
+    }
+    QTemporaryDir dir;
+    check(dir.isValid(), "temp path");
+    auto base = fs::path(dir.path().toStdU16String());
+    auto p = Project::create(base, "City Drift", "Sky Pilot");
+    write(p.root() / "ProjectSettings/controls.txt", "custom");
+    write(p.root() / "Cache/old", "cache");
+    write(p.root() / "Builds/old", "irrelevant");
+    auto archive = base / "copy.dovpack";
+    packProject(p, archive);
+    auto restored = unpackProject(archive, base / "Imported");
+    check(restored.load().serialize() == p.load().serialize(), "scene");
+    check(read(restored.root() / "ProjectSettings/controls.txt") == "custom" &&
+              !fs::exists(restored.root() / "Cache/old") && !fs::exists(restored.root() / "Builds/old"),
+          "project files");
+    reject([&] { unpackProject(archive, p.root()); });
+    auto bytes = read(archive);
+    bytes.back() ^= 1;
+    write(archive, bytes);
+    reject([&] { unpackProject(archive, base / "Bad"); });
+    check(!fs::exists(base / "Bad"), "partial import");
+    auto bin = fs::absolute(argv[1]);
+#ifdef _WIN32
+    constexpr bool windows = true;
+#else
+    constexpr bool windows = false;
+#endif
+    auto exe = buildGame(restored, bin, base / "Out", windows);
+    reject([&] { buildGame(restored, bin, base / "Out", windows); });
+    write(restored.root() / "Assets/Scripts/Pilot.dovscript", "broken");
+    reject([&] { buildGame(restored, bin, base / "Bad", windows); });
+    fs::remove_all(p.root());
+    fs::remove_all(restored.root());
+    auto moved = base / "New location";
+    fs::rename(base / "Out", moved);
+    QProcess game;
+    game.setWorkingDirectory(dir.path());
+    game.start(QString::fromStdU16String((moved / exe.filename()).u16string()), {"--frames", "3"});
+    check(game.waitForFinished(30000), "timeout");
+    auto log = game.readAllStandardError() + game.readAllStandardOutput();
+    std::cout << log.toStdString();
+    check(game.exitStatus() == QProcess::NormalExit && game.exitCode() == 0 && log.contains("Pilot ready"),
+          "relocated game");
+}

@@ -1,3 +1,4 @@
+#include "CodeBox.hpp"
 #include "Editor.hpp"
 #include <algorithm>
 
@@ -17,24 +18,6 @@ class Colors final : public QSyntaxHighlighter {
 
   public:
     using QSyntaxHighlighter::QSyntaxHighlighter;
-};
-class CodeBox final : public QPlainTextEdit {
-    void keyPressEvent(QKeyEvent *key) override {
-        if (key->key() == Qt::Key_Tab && !key->modifiers()) {
-            insertPlainText("    ");
-            return;
-        }
-        if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
-            auto c = textCursor();
-            auto line = c.block().text().left(c.positionInBlock());
-            int n = 0;
-            while (n < line.size() && line[n].isSpace())
-                n++;
-            insertPlainText("\n" + line.left(n) + (line.trimmed().endsWith(':') ? "    " : ""));
-            return;
-        }
-        QPlainTextEdit::keyPressEvent(key);
-    }
 };
 class CodeDialog final : public QDialog {
   public:
@@ -157,7 +140,58 @@ void Editor::editSource(Id id, std::string file, bool create) {
     box->setLineWrapMode(QPlainTextEdit::NoWrap);
     box->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     box->setTabStopDistance(4 * box->fontMetrics().horizontalAdvance(' '));
+    auto search = new QLineEdit;
+    search->setObjectName("codeSearch");
+    search->setPlaceholderText("Find   Ctrl+F");
+    auto replacement = new QLineEdit;
+    replacement->setObjectName("codeReplace");
+    replacement->setPlaceholderText("Replace with");
+    auto find = [&] {
+        if (search->text().isEmpty()) return;
+        if (!box->find(search->text(), QTextDocument::FindCaseSensitively)) {
+            auto match = box->document()->find(search->text(), 0, QTextDocument::FindCaseSensitively);
+            if (!match.isNull()) box->setTextCursor(match);
+        }
+    };
+    auto tools = new QHBoxLayout;
+    tools->addWidget(search);
+    tools->addWidget(button("Next", find));
+    tools->addWidget(replacement);
+    tools->addWidget(button("Replace all", [&] {
+        if (search->text().isEmpty()) return;
+        auto text = box->toPlainText();
+        auto count = text.count(search->text());
+        if (text.size() + count * (replacement->text().size() - search->text().size()) > 65536) {
+            QMessageBox::warning(&d, "Replace", "The replacement would exceed the script size limit.");
+            return;
+        }
+        auto c = box->textCursor();
+        c.beginEditBlock();
+        auto hit = box->document()->find(search->text(), 0, QTextDocument::FindCaseSensitively);
+        while (!hit.isNull()) {
+            hit.insertText(replacement->text());
+            hit = box->document()->find(search->text(), hit.position(), QTextDocument::FindCaseSensitively);
+        }
+        c.endEditBlock();
+    }, "replaceAll"));
+    auto jump = [&] {
+        bool ok = false;
+        int line = QInputDialog::getInt(&d, "Go to line", "Line", box->textCursor().blockNumber()+1,
+                                        1, box->blockCount(), 1, &ok);
+        if (ok) {
+            box->setTextCursor(QTextCursor(box->document()->findBlockByNumber(line-1)));
+            box->centerCursor();
+            box->setFocus();
+        }
+    };
+    tools->addWidget(button("Go to line", jump));
+    layout->addLayout(tools);
+    connect(search, &QLineEdit::returnPressed, &d, find);
+    new QShortcut(QKeySequence::Find, &d, [&]{search->setFocus(); search->selectAll();});
+    new QShortcut(QKeySequence("F3"), &d, find);
+    new QShortcut(QKeySequence("Ctrl+G"), &d, jump);
     layout->addWidget(box, 1);
+    layout->addWidget(label("Ctrl+Space  Complete     Ctrl+/  Comment     Ctrl+G  Line     Ctrl+S  Save", "muted"));
     auto info = label("", "muted");
     info->setWordWrap(true);
     info->setObjectName("diagnostic");
@@ -173,7 +207,7 @@ void Editor::editSource(Id id, std::string file, bool create) {
         box->setExtraSelections({});
     });
     box->setPlainText(q(original));
-    auto check = [&] {
+    auto check = [&](bool jumpToError = true) {
         try {
             auto code = Script::compile(box->toPlainText().toStdString());
             info->setStyleSheet("color:#8ce1b6");
@@ -191,13 +225,19 @@ void Editor::editSource(Id id, std::string file, bool create) {
                 error.format.setBackground(QColor("#641e2d"));
                 error.format.setProperty(QTextFormat::FullWidthSelection, true);
                 box->setExtraSelections({error});
-                box->setTextCursor(error.cursor);
-                box->centerCursor();
+                if (jumpToError) {
+                    box->setTextCursor(error.cursor);
+                    box->centerCursor();
+                }
             }
-            box->setFocus();
+            if (jumpToError) box->setFocus();
             return false;
         }
     };
+    QTimer lint;
+    lint.setSingleShot(true);
+    connect(box, &QPlainTextEdit::textChanged, &d, [&]{lint.start(350);});
+    connect(&lint, &QTimer::timeout, &d, [&]{check(false);});
     auto saveSource = [&] {
         guard(&d, [&] {
             if (!check())
@@ -215,7 +255,7 @@ void Editor::editSource(Id id, std::string file, bool create) {
         });
     };
     auto buttons = new QHBoxLayout;
-    buttons->addWidget(button("Check", check, "checkScript"));
+    buttons->addWidget(button("Check", [&]{check();}, "checkScript"));
     buttons->addStretch();
     buttons->addWidget(button("Cancel", [&] { d.reject(); }));
     buttons->addWidget(button(create ? "Save and attach" : "Save script", saveSource, "primary"));

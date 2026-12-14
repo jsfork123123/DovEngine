@@ -68,9 +68,22 @@ void Editor::verify(const QString &path) {
                 auto saveBtn = dialog->findChild<QPushButton *>("primary");
                 if (box && btn && saveBtn) {
                     auto src = box->toPlainText();
+                    auto find = dialog->findChild<QLineEdit *>("codeSearch");
+                    auto replace = dialog->findChild<QLineEdit *>("codeReplace");
+                    auto all = dialog->findChild<QPushButton *>("replaceAll");
+                    auto completion = box->findChild<QCompleter *>();
+                    if (!find || !replace || !all || !completion) { dialog->done(0); return; }
+                    find->setText("speed");
+                    replace->setText("travelSpeed");
+                    all->click();
+                    bool toolsOk = box->toPlainText().contains("travelSpeed") &&
+                        completion->model()->match(completion->model()->index(0,0), Qt::DisplayRole,
+                                                   "Physics.raycast", 1, Qt::MatchExactly).size() == 1;
+                    box->undo();
+                    toolsOk = toolsOk && box->toPlainText() == src;
                     box->setPlainText("class Broken:");
                     btn->click();
-                    checked = dialog->findChild<QLabel *>("diagnostic")->text().startsWith("Line ");
+                    checked = toolsOk && dialog->findChild<QLabel *>("diagnostic")->text().startsWith("Line ");
                     box->setPlainText(src);
                     saveBtn->click();
                 }

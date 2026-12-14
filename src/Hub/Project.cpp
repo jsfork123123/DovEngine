@@ -39,6 +39,7 @@ Project Project::open(const fs::path &file) {
         throw std::runtime_error("Unknown project version");
     Project p{fs::absolute(file), j.at("name"), j.at("api"), j.at("profile"), j.at("scene")};
     checkName(p.name);
+    std::replace(p.entry.begin(), p.entry.end(), '\\', '/');
     auto path = utf8Path(p.entry);
     if (path.has_root_path() || path.extension() != ".dovscene" ||
         std::find(path.begin(), path.end(), "..") != path.end())

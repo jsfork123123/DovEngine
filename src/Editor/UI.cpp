@@ -1,3 +1,4 @@
+#include "../Hub/Package.hpp"
 #include "UI.hpp"
 namespace Dov {
 QIcon logo() {
@@ -146,7 +147,7 @@ std::optional<Project> hub(QString capture) {
     bar->addSpacing(10);
     bar->addWidget(label("Build without limits.", "muted"));
     bar->addStretch();
-    bar->addWidget(label("DovEngine   0.2.20", "brand"));
+    bar->addWidget(label("DovEngine   0.2.21", "brand"));
     auto cols = new QHBoxLayout;
     cols->setSpacing(25);
     layout->addLayout(cols, 1);
@@ -237,6 +238,20 @@ std::optional<Project> hub(QString capture) {
     left->addLayout(openRow);
     openRow->addWidget(button("Browse…", [&] {
         open(QFileDialog::getOpenFileName(&d, "Open project", {}, "Dov projects (*.dovproject)"));
+    }));
+    openRow->addWidget(button("Import Project…", [&] {
+        guard(&d, [&] {
+            auto file = QFileDialog::getOpenFileName(&d, "Import project", {}, "Dov project package (*.dovpack)");
+            if (file.isEmpty()) return;
+            auto folder = QFileDialog::getExistingDirectory(&d, "Select a parent folder for the new project");
+            if (folder.isEmpty()) return;
+            auto base = QFileInfo(file).completeBaseName();
+            if (base.isEmpty() || base.startsWith('.')) base = "Imported";
+            auto dest = pathOf(folder) / pathOf(base);
+            for (int i=2; fs::exists(dest); ++i)
+                dest = pathOf(folder) / pathOf(base+"-"+QString::number(i));
+            accept(unpackProject(pathOf(file), dest));
+        });
     }));
     auto chosen = button("Open project", [&] { open(current()); }, "primary");
     openRow->addWidget(chosen, 1);

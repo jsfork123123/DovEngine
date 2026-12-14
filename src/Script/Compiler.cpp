@@ -144,6 +144,17 @@ class Compiler {
         code->push_back({op, t.st.line});
         return code->back();
     }
+    std::optional<Type> result;
+    void call(Cursor &t, const std::string &name, int depth) {
+        const auto &fn = p->functions.at(name);
+        for (size_t i = 0; i < fn.parameters.size(); ++i) {
+            if (i) t.expect(",");
+            if (expr(t, 1, depth+1) != fn.parameters[i].second.type)
+                t.fail("Wrong type for parameter " + fn.parameters[i].first);
+        }
+        t.expect(")");
+        emitOp(Op::Call, t).text = name;
+    }
     Type primary(Cursor &t, int depth) {
         if (depth > 64)
             t.fail("Expression too deeply nested");
@@ -217,6 +228,12 @@ class Compiler {
             emitOp(Op::Raycast,t);
             return Num;
         }
+        if (p->functions.contains(name)) {
+            auto type = p->functions.at(name).result;
+            if (!type) t.fail("A void method has no result");
+            call(t, name, depth);
+            return *type;
+        }
         if (!functions.contains(name))
             t.fail("Unknown function '" + name + "'");
         auto [count, op] = functions.at(name);
@@ -288,9 +305,15 @@ class Compiler {
                     (*code)[branch].target = code->size();
                 continue;
             }
-            if (t.take("return"))
-                emitOp(Op::Return, t);
-            else if (t.take("pass")) {
+            if (t.take("return")) {
+                if (result && expr(t) != *result) t.fail("Wrong return type");
+                emitOp(result ? Op::ReturnValue : Op::Return, t);
+            } else if (p->functions.contains(t.peek()) && t.i+1 < t.st.tokens.size() && t.st.tokens[t.i+1]=="(") {
+                auto name = t.next();
+                if (p->functions.at(name).result) t.fail("Use the function result in an expression");
+                t.expect("(");
+                call(t, name, 0);
+            } else if (t.take("pass")) {
             } else if (t.take("Input.capture")) {
                 t.expect("(");
                 if (expr(t) != Num) t.fail("Expected a boolean");
@@ -380,32 +403,65 @@ class Compiler {
             p->overrides[name] = ref.slot;
         }
     }
-    void method(const Statement &st) {
+    static Type dataType(Cursor &t, const std::string &word) {
+        if (word == "Vector3") return Vec;
+        if (word == "bool" || word == "float") return Num;
+        t.fail("Expected float, bool or Vector3");
+    }
+    // Register signatures before compiling bodies so declaration order is irrelevant.
+    void method(const Statement &st, bool signature) {
         vars = globals;
         Cursor t{st};
-        t.take("override");
-        t.expect("void");
-        auto name = t.name();
-        t.expect("(");
-        static const std::set<std::string> events = {"start",     "awake",  "onEnable",   "onDisable",
-                                                     "onDestroy", "update", "lateUpdate", "fixedUpdate"};
-        if (!events.contains(name))
-            t.fail("Unsupported lifecycle event '" + name + "'");
-        if (p->events.contains(name))
-            t.fail("Duplicate handler '" + name + "'");
-        if (!t.take(")")) {
-            if (name != "update" && name != "fixedUpdate" && name != "lateUpdate")
-                t.fail("This event takes no parameters");
-            t.expect("float");
-            auto arg = t.name();
-            if (vars.contains(arg))
-                t.fail("Parameter conflicts with field '" + arg + "'");
-            vars[arg] = {Delta};
-            t.expect(")");
+        bool event = t.take("override");
+        if (!event) t.take("private");
+        auto type = t.next(), name = t.name();
+        static const std::set<std::string> events = {"start", "awake", "onEnable", "onDisable",
+            "onDestroy", "update", "lateUpdate", "fixedUpdate"};
+        result.reset();
+        if (events.contains(name)) {
+            if (signature) return;
+            if (type != "void") t.fail("Lifecycle events return void");
+            if (p->events.contains(name)) t.fail("Duplicate handler '" + name + "'");
+            t.expect("(");
+            if (!t.take(")")) {
+                if (name != "update" && name != "fixedUpdate" && name != "lateUpdate")
+                    t.fail("This event takes no parameters");
+                t.expect("float");
+                auto arg = t.name();
+                if (vars.contains(arg)) t.fail("Parameter conflicts with field '" + arg + "'");
+                vars[arg] = {Delta};
+                t.expect(")");
+            }
+            t.expect(":");
+            t.end();
+            code = &p->events[name];
+        } else {
+            if (event) t.fail("Unsupported lifecycle event '" + name + "'");
+            if (signature) {
+                if (p->functions.contains(name) || functions.contains(name) || globals.contains(name))
+                    t.fail("Duplicate method " + name);
+                auto &fn = p->functions[name];
+                if (type != "void") fn.result = dataType(t, type);
+                t.expect("(");
+                if (!t.take(")")) {
+                    do {
+                        auto kind = dataType(t, t.next());
+                        auto arg = t.name();
+                        fn.parameters.emplace_back(arg, declare(t, vars, arg, kind));
+                    } while (t.take(","));
+                    t.expect(")");
+                }
+                t.expect(":");
+                t.end();
+                return;
+            }
+            auto &fn = p->functions.at(name);
+            for (auto &[key, ref] : fn.parameters) vars[key] = ref;
+            code = &fn.body;
+            result = fn.result;
+            if (result && st.body.back().tokens.front() != "return")
+                t.fail("End this function with a return value");
         }
-        t.expect(":");
-        t.end();
-        code = &p->events[name];
         block(st.body);
     }
 
@@ -433,9 +489,10 @@ class Compiler {
             for (auto &child : st.body)
                 if (child.body.empty())
                     field(child);
-            for (auto &child : st.body)
-                if (!child.body.empty())
-                    method(child);
+            for (bool signature : {true, false})
+                for (auto &child : st.body)
+                    if (!child.body.empty())
+                        method(child, signature);
         }
         if (!haveClass || p->events.empty())
             throw Diagnostic(1, "Define a Behaviour class with a lifecycle method");
@@ -443,6 +500,15 @@ class Compiler {
     }
 };
 } // namespace
+std::vector<std::string> completions() {
+    std::vector<std::string> names{"Input.getAxis", "Input.getKey", "Input.getKeyDown", "Input.getKeyUp",
+        "Scene.find", "Physics.raycast", "State.get", "State.set", "Input.capture", "HUD.text", "Debug.log",
+        "float", "bool", "private", "public", "override", "return", "while", "else", "class", "extends", "Behaviour",
+        "start", "update", "fixedUpdate", "lateUpdate", "awake", "onEnable", "onDisable", "onDestroy"};
+    for (auto &[name, ref] : builtins) names.push_back(name);
+    for (auto &[name, fn] : functions) names.push_back(name);
+    return names;
+}
 Code compile(std::string_view text) {
     return Compiler().build(parse(text));
 }

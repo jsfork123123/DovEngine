@@ -15,6 +15,18 @@ static int run(int argc, char **argv) {
     std::string api = "Vulkan";
     int limit = 0;
     Graphics graphics;
+    std::string title = "DovEngine";
+    const auto base = SDL_GetBasePath();
+    if (!base) throw std::runtime_error(SDL_GetError());
+    const auto data = utf8Path(base) / "GameData";
+    bool standalone = fs::is_directory(data);
+    if (standalone) {
+        title = read(data / "title.txt");
+        Assets::use(data / "Assets");
+        graphics = Graphics::load(data / "Assets");
+        scripts = data / "Assets/Scripts";
+        scene = Scene::parse(read(data / "Main.dovscene"));
+    }
     bool forceReadback = false, requirePresent = false;
     for (int i = 1; i < argc; i++) {
         std::string option = argv[i];
@@ -86,7 +98,7 @@ static int run(int argc, char **argv) {
         if (!window)
             throw std::runtime_error(SDL_GetError());
     }
-    SDL_SetWindowTitle(window.get(), ("DovEngine   /   " + r->device()).c_str());
+    SDL_SetWindowTitle(window.get(), (standalone ? title : title + "   /   " + r->device()).c_str());
     SDL_SetWindowMinimumSize(window.get(), 320, 200);
     auto &t = scene.at(*cam).transform;
     auto initial = t;

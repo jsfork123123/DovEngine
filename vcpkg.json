@@ -1,6 +1,6 @@
 {
   "name": "dovengine",
-  "version-string": "0.2.20",
+  "version-string": "0.2.21",
   "dependencies": [
     "glm",
     "nlohmann-json",

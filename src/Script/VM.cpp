@@ -252,7 +252,9 @@ struct Context {
         if (self.messages++ < 10)
             log(self.file + "  " + s.substr(0, 512));
     }
-    void execute(const Block &code) {
+    int remaining = 12000;
+    std::vector<const Function *> calls;
+    std::optional<Vec3> execute(const Block &code) {
         std::vector<Vec3> stack;
         stack.reserve(16);
         auto pop = [&]() {
@@ -263,7 +265,7 @@ struct Context {
             return v;
         };
         auto num = [&](float x) { stack.push_back(Vec3(x)); };
-        int remaining = 12000;
+
         for (size_t pc = 0; pc < code.size();) {
             const auto &op = code[pc++];
             line = op.line;
@@ -327,8 +329,21 @@ struct Context {
             case Op::Constant:
                 stack.push_back(op.value);
                 break;
-            case Op::Return:
-                return;
+            case Op::Call: {
+                const auto &fn = self.code->functions.at(op.text);
+                if (calls.size() >= 32 || std::find(calls.begin(), calls.end(), &fn) != calls.end())
+                    error("Recursive call or more than 32 nested calls");
+                for (auto it = fn.parameters.rbegin(); it != fn.parameters.rend(); ++it)
+                    assign(it->second, pop());
+                calls.push_back(&fn);
+                auto value = execute(fn.body);
+                calls.pop_back();
+                line = op.line;
+                if (value) stack.push_back(*value);
+                break;
+            }
+            case Op::ReturnValue: return pop();
+            case Op::Return: return {};
             case Op::Jump:
                 pc = op.target;
                 break;
@@ -482,6 +497,7 @@ struct Context {
             }
             }
         }
+        return {};
     }
 };
 } // namespace
