@@ -3,7 +3,7 @@ run-name: "DovEngine Windows · ${{ github.event_name == 'pull_request' && forma
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'develop/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
