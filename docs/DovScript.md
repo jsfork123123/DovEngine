@@ -80,3 +80,21 @@ On first activation each instance receives `awake()`, `onEnable()` and `start()`
 The engine supports multiple different scripts per object. Each attachment has its own fields, lifecycle and enabled state. Callbacks run in attachment order within each object. Duplicate filenames are rejected by the editor. Source files are limited to 64 KiB. A callback has a budget of 12,000 VM instructions. An error stops that instance for the session and prints a diagnostic. Check the Console, stop, fix the script and press Play again. All referenced files are compiled on Play, including disabled components. Keep the Scripts folder together with the scene when moving the project.
 
 Only the lifecycle methods above are supported. User-defined helper functions, arbitrary object lookup, physics callbacks, a breakpoint debugger and live code reload during Play are future work. The sample rings are visual markers. Sky Pilot demonstrates movement and sky controls without collision detection or scoring.
+
+## 0.2.18 · DovPhysics Motion
+
+Open examples/FreeFall/FreeFall.dovproject and press Play. Two cubes with different masses fall together. Add Motion to an object in the Inspector to simulate translation. Add Collision to both the moving object and the floor to stop it on contact. Existing scenes have no automatic motion.
+
+DovPhysics runs after each fixedUpdate at 60 Hz. The existing clock caps catch-up at six ticks per frame. Use world axes, metres and seconds. Positive Y points up. With gravity enabled, the scene gravity is added to the object's constant acceleration. The existing swept box collision stops velocity on blocked axes and allows sliding. Initial overlaps are not automatically separated.
+
+```text
+class Fall extends Behaviour:
+    override void start():
+        motion.mass = 2
+        motion.useGravity = true
+        motion.velocity = Vector3(1, 0, 0)
+        motion.acceleration = Vector3(0, 0, 0)
+        physics.gravity.y = -9.81
+```
+
+The four motion properties require Motion on the scripted object. Mass is positive, in kg, and does not change free fall. This version does not simulate force exchange, angular dynamics, friction or bounce. Scene gravity affects every Motion component with gravity enabled.

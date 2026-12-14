@@ -22,7 +22,7 @@ static bool ancestor(const Scene &s, const Id &a, const Id &b) {
             return true;
     return false;
 }
-void setPosition(Scene &s, const Id &id, Vec3 target) {
+static void sweep(Scene &s, const Id &id, Vec3 target, Vec3 *velocity) {
     auto &object = s.at(id);
     const Vec3 original = object.transform.position;
     if (!s.collisions.contains(id) || !s.collisions.at(id).enabled || !s.enabled(id)) {
@@ -68,8 +68,33 @@ void setPosition(Scene &s, const Id &id, Vec3 target) {
         }
         moving.min[axis] += step;
         moving.max[axis] += step;
+        if (velocity && step != desired[axis])
+            (*velocity)[axis] = 0;
         applied[axis] = step;
     }
     object.transform.position = applied == desired ? target : original + glm::inverse(basis) * applied;
+}
+void setPosition(Scene &s, const Id &id, Vec3 target) {
+    sweep(s, id, target, nullptr);
+}
+void step(Scene &s) {
+    constexpr float dt = float(fixedStep);
+    for (auto &[id, m] : s.motion) {
+        if (!s.enabled(id))
+            continue;
+        auto &object = s.at(id);
+        const Vec3 acceleration = m.acceleration + (m.useGravity ? s.gravity : Vec3(0));
+        // Exact displacement for constant acceleration over one tick.
+        Vec3 delta = dt * (m.velocity + .5f * dt * acceleration);
+        if (!object.parent.empty()) {
+            auto basis = glm::mat3(s.world(object.parent));
+            auto det = glm::determinant(basis);
+            if (!std::isfinite(det) || det == 0.f)
+                continue;
+            delta = glm::inverse(basis) * delta;
+        }
+        m.velocity += dt * acceleration;
+        sweep(s, id, object.transform.position + delta, &m.velocity);
+    }
 }
 } // namespace Dov::Physics

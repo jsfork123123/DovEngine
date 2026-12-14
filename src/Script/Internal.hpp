@@ -67,7 +67,8 @@ enum Builtin {
     MouseX = -27, MouseY = -28,
     HasMesh = -29, HasCamera = -30, HasLight = -31, HasSpin = -32,
     LightType=-33, LightRange=-34, LightInner=-35, LightOuter=-36, Ambient=-37, EnvironmentPower=-38,
-    Wind=-39,Haze=-40,Fog=-41,FogBase=-42,FogHeight=-43,FogFalloff=-44,SyncSun=-45
+    Wind=-39,Haze=-40,Fog=-41,FogBase=-42,FogHeight=-43,FogFalloff=-44,SyncSun=-45,
+    MotionVelocity=-46, MotionAcceleration=-47, MotionMass=-48, UseGravity=-49, Gravity=-50
 };
 struct Reference {
     int slot = 0;

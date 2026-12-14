@@ -58,6 +58,10 @@ struct Context {
     int line{};
     bool held(const std::string &k) const { return keys.contains(k); }
     [[noreturn]] void error(const std::string &text) const { throw Diagnostic(line, text); }
+    Motion &localMotion() {
+        if (!scene.motion.contains(self.id)) error("motion requires a Motion component");
+        return scene.motion.at(self.id);
+    }
     Vec3 &vec(int index) {
         auto &transform = scene.at(self.id).transform;
         switch (index) {
@@ -71,6 +75,9 @@ struct Context {
             if (scene.meshes.contains(self.id))
                 return scene.meshes.at(self.id).albedo;
             error("renderer.color requires a Mesh Renderer");
+        case Gravity: return scene.gravity;
+        case MotionVelocity: return localMotion().velocity;
+        case MotionAcceleration: return localMotion().acceleration;
         case Ambient: return scene.ambient;
         case LightColor:
             if (scene.lights.contains(self.id)) return scene.lights.at(self.id).color;
@@ -132,6 +139,8 @@ struct Context {
         switch (r.slot) {
         case MouseX: return Vec3(mouse.x);
         case MouseY: return Vec3(mouse.y);
+        case MotionMass: return Vec3(localMotion().mass);
+        case UseGravity: return Vec3(float(localMotion().useGravity));
         case SyncSun: return Vec3(float(scene.air.sync));
         case Wind: case Haze: case Fog: case FogBase: case FogHeight: case FogFalloff:
             return Vec3(scalar(r.slot));
@@ -178,6 +187,11 @@ struct Context {
         case CameraSize: localCamera().orthoSize = glm::clamp(v.x, .01f, 100000.f); return;
         case Roughness: case Metallic: case Clouds:
             scalar(r.slot) = glm::clamp(v.x, 0.f, 1.f); return;
+        case MotionMass:
+            if (v.x <= 0) error("Mass must be positive");
+            localMotion().mass = v.x;
+            return;
+        case UseGravity: localMotion().useGravity = v.x != 0; return;
         case SyncSun: scene.air.sync=v.x!=0;return;
         case Wind: scalar(r.slot)=glm::clamp(v.x,-10.f,10.f);return;
         case FogBase: scalar(r.slot)=glm::clamp(v.x,-10000.f,10000.f);return;
@@ -402,7 +416,8 @@ struct Context {
 struct World::State {
     std::vector<Instance> instances;
     int errors = 0;
-    float elapsed = 0, accumulator = 0;
+    float elapsed = 0;
+    double accumulator = 0;
     Keys keys, previous;
     glm::vec2 mouse{0};
     void call(Scene &s, Instance &ins, const std::string &name, float dt = 0) {
@@ -479,10 +494,11 @@ void World::advance(Scene &s, float dt, const Keys &down, glm::vec2 mouseDelta) 
             if (ins.active)
                 state->call(s, ins, name, step);
     };
-    constexpr float fixed = 1.f / 60;
+    constexpr double fixed = Physics::fixedStep;
     state->mouse = glm::vec2(0);
     while (state->accumulator >= fixed) {
-        run("fixedUpdate", fixed);
+        run("fixedUpdate", float(fixed));
+        Physics::step(s);
         state->accumulator -= fixed;
     }
     s.tick(dt);

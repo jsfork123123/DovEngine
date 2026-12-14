@@ -450,6 +450,29 @@ void Editor::inspect() {
         section("SPIN", [this, id] { scene.spins.erase(id); });
         vector("Angular speed   /   ° per second", scene.spins.at(id).degrees, -100000, 1);
     }
+    if (scene.motion.contains(id)) {
+        if (playing)
+            section("MOTION");
+        else
+            section("MOTION", [this, id] { scene.motion.erase(id); });
+        auto &m = scene.motion.at(id);
+        auto mass = row();
+        mass->addWidget(label("Mass (kg)", "muted"));
+        number(mass, m.mass, .001, 100000, .1);
+        vector("Velocity (m/s)", m.velocity);
+        vector("Acceleration (m/s²)", m.acceleration);
+        auto gravity = new QCheckBox("Use scene gravity");
+        gravity->setChecked(m.useGravity);
+        layout->addWidget(gravity);
+        connect(gravity, &QCheckBox::toggled, this, [this, id](bool value) {
+            scene.motion.at(id).useGravity = value;
+            commit(false);
+        });
+        vector("Scene gravity (m/s²)", scene.gravity);
+        auto hint = label("World axes. Add Collision to both objects to block motion.", "muted");
+        hint->setWordWrap(true);
+        layout->addWidget(hint);
+    }
     if (scene.collisions.contains(id)) {
         if (playing)
             section("COLLISION");
@@ -572,6 +595,8 @@ void Editor::inspect() {
         choices << "Post Processing Volume";
     if (!playing) {
         choices << "DovScript";
+        if (!scene.motion.contains(id))
+            choices << "Motion";
         if (!scene.collisions.contains(id))
             choices << "Collision";
     }
@@ -619,6 +644,8 @@ void Editor::inspect() {
                 }
                 if (k == "Collision")
                     scene.collisions[id] = {};
+                else if (k == "Motion")
+                    scene.motion[id] = {};
                 else if (k == "Post Processing Volume")
                     scene.volumes[id] = scene.post;
                 else if (k == "Spin")

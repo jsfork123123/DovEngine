@@ -1,0 +1,186 @@
+{
+  "format": 1,
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "objects": [
+    {
+      "id": "cam",
+      "name": "Main Camera",
+      "position": [
+        0,
+        3,
+        9
+      ],
+      "rotation": [
+        -6,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "camera": {
+        "clear": [
+          0.07500000298023224,
+          0.10000000149011612,
+          0.15000000596046448
+        ],
+        "far": 500.0,
+        "fov": 55.0,
+        "near": 0.05000000074505806,
+        "ortho": false,
+        "size": 6.0
+      }
+    },
+    {
+      "id": "sun",
+      "name": "Sun",
+      "position": [
+        0,
+        6,
+        0
+      ],
+      "rotation": [
+        -45,
+        25,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "light": {
+        "color": [
+          1,
+          1,
+          1
+        ],
+        "intensity": 1.5
+      }
+    },
+    {
+      "id": "floor",
+      "name": "Floor",
+      "position": [
+        0,
+        -0.25,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        9,
+        0.5,
+        5
+      ],
+      "mesh": {
+        "shape": "Cube",
+        "albedo": [
+          0.36,
+          0.41,
+          0.5
+        ]
+      },
+      "collision": {
+        "enabled": true
+      }
+    },
+    {
+      "id": "box1",
+      "name": "1 kg",
+      "position": [
+        -1,
+        5,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "mesh": {
+        "shape": "Cube",
+        "albedo": [
+          0.95,
+          0.2,
+          0.17
+        ]
+      },
+      "collision": {
+        "enabled": true
+      },
+      "motion": {
+        "mass": 1,
+        "velocity": [
+          0,
+          0,
+          0
+        ],
+        "acceleration": [
+          0,
+          0,
+          0
+        ],
+        "gravity": true
+      }
+    },
+    {
+      "id": "box10",
+      "name": "10 kg",
+      "position": [
+        1,
+        5,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "mesh": {
+        "shape": "Cube",
+        "albedo": [
+          0.18,
+          0.75,
+          1
+        ]
+      },
+      "collision": {
+        "enabled": true
+      },
+      "motion": {
+        "mass": 10,
+        "velocity": [
+          0,
+          0,
+          0
+        ],
+        "acceleration": [
+          0,
+          0,
+          0
+        ],
+        "gravity": true
+      }
+    }
+  ]
+}

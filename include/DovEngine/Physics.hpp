@@ -1,6 +1,8 @@
 #pragma once
 #include "Scene.hpp"
 namespace Dov::Physics {
+inline constexpr double fixedStep = 1.0 / 60.0;
+void step(Scene &scene);
 struct Aabb {
     Vec3 min, max;
 };

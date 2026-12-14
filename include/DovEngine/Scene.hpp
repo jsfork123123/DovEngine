@@ -32,6 +32,11 @@ struct Mesh {
 };
 void saveMaterialFile(const fs::path&,const Mesh&);
 Mesh loadMaterialFile(const fs::path&);
+struct Motion {
+    float mass = 1.f;
+    Vec3 velocity{0}, acceleration{0}; // World units, independent of parent scale.
+    bool useGravity = true;
+};
 struct Collision {
     bool enabled = true;
 };
@@ -82,6 +87,8 @@ struct Scene {
     std::map<Id, Mesh> meshes;
     std::map<Id, Camera> cameras;
     std::map<Id, Spin> spins;
+    Vec3 gravity{0, -9.81f, 0};
+    std::map<Id, Motion> motion;
     std::map<Id, Collision> collisions;
     std::map<Id, Light> lights;
     std::map<Id, std::vector<ScriptComponent>> scripts;

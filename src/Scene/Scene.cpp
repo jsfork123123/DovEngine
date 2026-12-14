@@ -63,6 +63,7 @@ void Scene::erase(const Id &id) {
         erase(kid);
     cameras.erase(key);
     spins.erase(key);
+    motion.erase(key);
     collisions.erase(key);
     meshes.erase(key);
     lights.erase(key);
@@ -89,6 +90,7 @@ Id Scene::duplicate(const Id &id, Id root) {
     };
     copy(meshes);
     copy(spins);
+    copy(motion);
     copy(collisions);
     copy(cameras);
     copy(lights);
@@ -235,6 +237,11 @@ std::string Scene::serialize() const {
             j["camera"]["hour"] = c.hour;
             j["camera"]["clouds"] = c.clouds;
         }
+        if (motion.contains(i)) {
+            const auto &m = motion.at(i);
+            j["motion"] = {{"mass", m.mass}, {"velocity", arr(m.velocity)},
+                           {"acceleration", arr(m.acceleration)}, {"gravity", m.useGravity}};
+        }
         if (collisions.contains(i))
             j["collision"] = {{"enabled", collisions.at(i).enabled}};
         if (spins.contains(i))
@@ -262,7 +269,7 @@ std::string Scene::serialize() const {
         }
         nodes.push_back(j);
     }
-    return J{{"format", 1}, {"objects", nodes},{"ambient",arr(ambient)},{"environment",environment},
+    return J{{"format", 1}, {"objects", nodes},{"gravity",arr(gravity)},{"ambient",arr(ambient)},{"environment",environment},
              {"environmentPower",environmentPower},
              {"post",encodePost(post)},
              {"air",{{"wind",air.wind},{"haze",air.haze},{"fog",air.fog},{"base",air.base},
@@ -275,6 +282,7 @@ Scene Scene::parse(std::string_view data) {
     if (doc.at("format") != 1 || !doc.at("objects").is_array())
         throw std::runtime_error("Invalid scene format");
     Scene s;
+    if (doc.contains("gravity")) s.gravity = vec(doc.at("gravity"));
     if(doc.contains("air")){
         auto &v=doc.at("air");
         s.air={v.value("wind",.025f),v.value("haze",1.f),v.value("fog",0.f),v.value("base",0.f),
@@ -334,6 +342,13 @@ Scene Scene::parse(std::string_view data) {
                 addScript(sc);
         } else if (j.contains("script"))
             addScript(j.at("script"));
+        if (j.contains("motion")) {
+            const auto &v = j.at("motion");
+            float mass = v.at("mass");
+            if (!(mass > 0 && std::isfinite(mass)))
+                throw std::runtime_error("Mass must be positive and finite");
+            s.motion[id] = {mass, vec(v.at("velocity")), vec(v.at("acceleration")), v.value("gravity", true)};
+        }
         if (j.contains("collision"))
             s.collisions[id] = {j.at("collision").value("enabled", true)};
         if (j.contains("spin"))
