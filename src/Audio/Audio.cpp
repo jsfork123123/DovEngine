@@ -1,4 +1,5 @@
 #include <DovEngine/Audio.hpp>
+#include <DovEngine/AssetIdentity.hpp>
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
@@ -46,16 +47,11 @@ std::vector<float> decode(const fs::path &file) {
 } // namespace
 
 fs::path location(const fs::path &directory, const std::string &clip) {
-    auto part = utf8Path(clip);
-    auto ext = part.extension().string();
-    for (char &ch : ext)
-        ch = char(std::tolower(static_cast<unsigned char>(ch)));
-    if (clip.size() > 200 || clip.find_first_of("/\\:") != clip.npos || clip.find('\0') != clip.npos ||
-        part.has_root_path() || part.has_parent_path() || ext != ".wav" || fs::is_symlink(directory))
+    auto path = AssetIdentity::resolve(directory,clip);
+    auto ext=path.extension().string();
+    for(char &ch:ext) ch=char(std::tolower(static_cast<unsigned char>(ch)));
+    if (ext!=".wav" || fs::is_symlink(directory))
         throw std::runtime_error("Expected a WAV file in Assets/Audio");
-    auto path = directory / part;
-    if (fs::is_symlink(path) || !fs::is_regular_file(path))
-        throw std::runtime_error("Missing or linked WAV file " + clip);
     return path;
 }
 void validateWav(const fs::path &file) {

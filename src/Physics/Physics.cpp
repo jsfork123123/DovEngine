@@ -177,7 +177,7 @@ void stepLegacy(Scene &s) {
         if (!s.enabled(id) || s.bodies.contains(id))
             continue;
         auto &object = s.at(id);
-        const Vec3 acceleration = m.force / m.mass + m.acceleration + (m.useGravity ? s.gravity : Vec3(0));
+        const Vec3 acceleration = s.appliedForce(id, m.force) / m.mass + m.acceleration + (m.useGravity ? s.gravity : Vec3(0));
         // Exact displacement for constant acceleration over one tick.
         Vec3 delta = dt * (m.velocity + m.impulse / m.mass + .5f * dt * acceleration);
         if (!object.parent.empty()) {

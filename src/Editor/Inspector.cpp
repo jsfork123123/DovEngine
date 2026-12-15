@@ -1,4 +1,6 @@
+#include <DovEngine/AssetIdentity.hpp>
 #include "Editor.hpp"
+#include "Catalog.hpp"
 #include "Hitboxes.hpp"
 namespace Dov {
 void Editor::updatePreview() {
@@ -143,6 +145,34 @@ void Editor::inspect() {
                          ";color:" + (rgb.lightnessF() > .49 ? "#101010" : "white"));
         line->addWidget(b, 1);
     };
+    auto addAssets = [](QComboBox *box, const fs::path &directory, const QStringList &extensions,
+                        const std::string &current, QString empty) {
+        box->addItem(empty, QString{});
+        QString selected;
+        if (!current.empty()) {
+            try {
+                selected = showPath(AssetIdentity::resolve(directory, current).lexically_relative(directory));
+            } catch (const std::exception &) {
+                selected.clear();
+            }
+        }
+        QStringList names;
+        if (fs::is_directory(directory))
+            for (const auto &entry : fs::recursive_directory_iterator(directory))
+                if (entry.is_regular_file() && !entry.is_symlink() &&
+                    extensions.contains(showPath(entry.path().extension()).toLower()))
+                    names.append(showPath(entry.path().lexically_relative(directory)));
+        names.sort(Qt::CaseInsensitive);
+        for (const auto &name : names) box->addItem(name, name);
+        if (!current.empty() && (selected.isEmpty() || box->findData(selected) < 0)) {
+            box->addItem("Missing / " + q(current), QString{});
+            box->setCurrentIndex(box->count() - 1);
+        } else if (!selected.isEmpty()) {
+            box->setCurrentIndex(box->findData(selected));
+        }
+    };
+    const auto textures = project.root() / "Assets/Textures";
+    const QStringList textureExtensions{".png", ".jpg", ".jpeg", ".ppm", ".bmp", ".tga", ".hdr"};
     section("TRANSFORM");
     vector("Position", o.transform.position);
     vector("Rotation   /   degrees", o.transform.rotation, -100000, 1);
@@ -212,29 +242,21 @@ void Editor::inspect() {
             uv("UV tiling", m.tiling);
             uv("UV offset", m.offset);
             section("TEXTURE MAPS");
-            QStringList files =
-                QDir(showPath(project.root() / "Assets/Textures"))
-                    .entryList({"*.png", "*.jpg", "*.jpeg", "*.ppm", "*.bmp", "*.tga", "*.hdr"}, QDir::Files,
-                               QDir::Name);
             QStringList titles{"Albedo", "Normal", "Metallic", "Roughness", "Occlusion", "Emission"};
             for (int i = 0; i < 6; ++i) {
                 auto line = row();
                 auto combo = new QComboBox;
                 combo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
                 combo->setMinimumWidth(75);
-                combo->addItem("None");
-                combo->addItems(files);
-                auto name = q(i == 0 ? m.texture : m.maps[i - 1]);
-                if (!name.isEmpty()) {
-                    if (combo->findText(name) < 0)
-                        combo->addItem(name);
-                    combo->setCurrentText(name);
-                }
+                addAssets(combo, textures, textureExtensions, i == 0 ? m.texture : m.maps[i - 1], "None");
                 line->addWidget(label(titles[i], "muted"));
                 line->addWidget(combo, 1);
                 auto assign = [this, id, i](std::string name) {
-                    if (!name.empty())
+                    if (!name.empty()) {
+                        const auto directory = project.root() / "Assets/Textures";
+                        name = AssetIdentity::reference(directory, AssetIdentity::resolve(directory, name));
                         Assets::texture(name);
+                    }
                     auto &mesh = scene.meshes.at(id);
                     (i == 0 ? mesh.texture : mesh.maps[i - 1]) = name;
                     if (!name.empty() && i == 5 && mesh.strength == 0)
@@ -244,7 +266,7 @@ void Editor::inspect() {
                     commit();
                 };
                 connect(combo, &QComboBox::activated, this, [this, combo, assign](int j) {
-                    guard(this, [&] { assign(j ? combo->currentText().toStdString() : std::string{}); });
+                    guard(this, [&] { assign(j ? combo->currentData().toString().toStdString() : std::string{}); });
                 });
                 auto add = button("+", [this, assign] {
                     guard(this, [&] {
@@ -361,19 +383,15 @@ void Editor::inspect() {
         color("Ambient", scene.ambient);
         field("Environment power", scene.environmentPower, 0, 100000);
         auto env = new QComboBox;
-        env->addItem("No environment");
-        env->addItems(QDir(showPath(project.root() / "Assets/Textures"))
-                          .entryList({"*.png", "*.jpg", "*.jpeg", "*.ppm", "*.bmp", "*.tga", "*.hdr"},
-                                     QDir::Files, QDir::Name));
-        if (!scene.environment.empty()) {
-            if (env->findText(q(scene.environment)) < 0)
-                env->addItem(q(scene.environment));
-            env->setCurrentText(q(scene.environment));
-        }
+        addAssets(env, textures, textureExtensions, scene.environment, "No environment");
         layout->addWidget(env);
-        connect(env, &QComboBox::activated, this, [this, env](int i) {
-            scene.environment = i ? env->currentText().toStdString() : "";
-            commit(false);
+        connect(env, &QComboBox::activated, this, [this, env, textures](int i) {
+            guard(this, [&] {
+                auto selected = env->currentData().toString().toStdString();
+                if (i && selected.empty()) return;
+                scene.environment = i ? AssetIdentity::reference(textures, AssetIdentity::resolve(textures, selected)) : "";
+                commit(false);
+            });
         });
     }
     if (scene.cameras.contains(id)) {
@@ -708,26 +726,18 @@ void Editor::inspect() {
         auto clip=row();
         clip->addWidget(label("WAV clip","muted"));
         auto picker=new QComboBox;
-        picker->addItem("No clip",QString{});
-        auto directory=project.root()/"Assets/Audio";
-        if (fs::is_directory(directory) && !fs::is_symlink(directory))
-            for (const auto &item:fs::directory_iterator(directory))
-                if (item.is_regular_file() && !item.is_symlink() &&
-                    showPath(item.path().extension()).compare(".wav",Qt::CaseInsensitive)==0) {
-                    auto name=showPath(item.path().filename());
-                    picker->addItem(name,name);
-                }
-        auto index=picker->findData(q(source.clip));
-        if (index<0) {
-            picker->addItem("Missing / "+q(source.clip),q(source.clip));
-            index=picker->count()-1;
-        }
-        picker->setCurrentIndex(index);
+        auto directory = project.root() / "Assets/Audio";
+        addAssets(picker, directory, {".wav"}, source.clip, "No clip");
         picker->setEnabled(!playing);
         clip->addWidget(picker,1);
-        connect(picker,&QComboBox::activated,this,[this,id,picker](int){
-            scene.audioSources.at(id).clip=picker->currentData().toString().toStdString();
-            commit(false);
+        connect(picker, &QComboBox::activated, this, [this, id, picker, directory](int index) {
+            guard(this, [&] {
+                auto selected = picker->currentData().toString().toStdString();
+                if (index && selected.empty()) return;
+                scene.audioSources.at(id).clip = index ?
+                    AssetIdentity::reference(directory, AssetIdentity::resolve(directory, selected)) : "";
+                commit(false);
+            });
         });
         auto numeric=[&](QString title,float &slot,double lo,double hi,double step){
             auto line=row();
@@ -750,86 +760,93 @@ void Editor::inspect() {
         toggle("Loop",source.loop);
         toggle("Play on start",source.playOnStart);
     }
-    QStringList choices;
-    if (view->usesVulkan() && !scene.volumes.contains(id))
-        choices << "Post Processing Volume";
-    if (!playing) {
-        choices << "DovScript";
-        if (!scene.audioSources.contains(id)) choices << "Audio Source";
-        if (!scene.audioListeners.contains(id)) choices << "Audio Listener";
-        if (!scene.bodies.contains(id)) choices << "Rigid Body";
+    auto property = [&](QString caption, float &value, double low, double high, double step) {
+        auto line = row();
+        line->addWidget(label(caption, "muted"));
+        number(line, value, low, high, step);
+    };
+    if (scene.constantForces.contains(id)) {
+        section("CONSTANT FORCE", [this, id] { scene.constantForces.erase(id); });
+        vector("World force / N", scene.constantForces.at(id));
         if (!scene.motion.contains(id))
-            choices << "Motion";
-        if (!scene.collisions.contains(id))
-            choices << "Collision";
+            layout->addWidget(label("Add Motion or a dynamic Rigid Body to apply this force.", "muted"));
     }
-    if (!scene.meshes.contains(id))
-        choices << "Mesh Renderer";
-    if (!scene.spins.contains(id))
-        choices << "Spin";
-    if (!scene.cameras.contains(id))
-        choices << "Camera";
+    if (scene.ambientLights.contains(id)) {
+        section("AMBIENT LIGHT", [this, id] { scene.ambientLights.erase(id); });
+        auto &light = scene.ambientLights.at(id);
+        color("Color", light.color);
+        property("Intensity", light.intensity, 0, 16, .05);
+    }
+    if (scene.fogVolumes.contains(id)) {
+        section("FOG VOLUME", [this, id] { scene.fogVolumes.erase(id); });
+        auto &fog = scene.fogVolumes.at(id);
+        property("Radius", fog.radius, .01, 100000, .5);
+        property("Density", fog.density, 0, 4, .005);
+    }
+    if (scene.lodGroups.contains(id)) {
+        section("LOD GROUP", [this, id] { scene.lodGroups.erase(id); });
+        auto &lod = scene.lodGroups.at(id);
+        property("Switch distance", lod.distance, .01, 100000, .5);
+        auto shape = new QComboBox;
+        shape->addItems({"Cube", "Quad", "Sphere", "None"});
+        shape->setCurrentText(q(lod.farShape));
+        shape->setToolTip("Mesh used beyond the switch distance");
+        layout->addWidget(shape);
+        connect(shape, &QComboBox::textActivated, this, [this, id](const QString &text) {
+            scene.lodGroups.at(id).farShape = text.toStdString();
+            commit(false);
+        });
+        if (!scene.meshes.contains(id))
+            layout->addWidget(label("Add a Mesh Renderer to use LOD.", "muted"));
+    }
+    std::vector<CatalogItem> choices;
+    auto offer = [&](bool available, QString name, QString group, QString description, QString icon,
+                     std::function<void()> apply) {
+        if (available)
+            choices.push_back({name, group, description, icon, [this, apply] { apply(); commit(); }});
+    };
+    if (!playing) {
+        choices.push_back({"Script Behaviour", "Utilities", "Create or attach a DovScript Behaviour.", "Empty",
+                           [this, id] { openScript(id); }});
+        offer(!scene.audioSources.contains(id), "Audio Source", "Audio", "Play a WAV clip locally or in 3D space.", "Audio",
+              [this, id] { scene.audioSources.try_emplace(id); });
+        offer(!scene.audioListeners.contains(id), "Audio Listener", "Audio", "Set the point of reference for 3D audio.", "Audio",
+              [this, id] { scene.audioListeners.try_emplace(id); });
+        offer(!scene.bodies.contains(id), "Rigid Body", "Physics", "Add a body with motion and collision.", "Cube",
+              [this, id] { scene.bodies.try_emplace(id); scene.motion.try_emplace(id); scene.collisions.try_emplace(id); });
+        offer(!scene.collisions.contains(id), "Collision", "Physics", "Edit a collider with one or more hitboxes.", "Cube",
+              [this, id] { scene.collisions.try_emplace(id); });
+        offer(!scene.motion.contains(id), "Motion", "Physics", "Set velocity, force, acceleration and gravity.", "Cube",
+              [this, id] { scene.motion.try_emplace(id); });
+        offer(!scene.constantForces.contains(id), "Constant Force", "Physics", "Apply a continuous world-space force to Motion.", "Cube",
+              [this, id] { scene.constantForces.try_emplace(id, Vec3(0)); });
+        offer(!scene.ambientLights.contains(id), "Ambient Light", "Lighting & Environment", "Add a uniform light contribution to the scene.", "Light",
+              [this, id] { scene.ambientLights.try_emplace(id); });
+        offer(!scene.fogVolumes.contains(id), "Fog Volume", "Lighting & Environment", "Blend distance fog in as the camera enters the volume.", "Light",
+              [this, id] { scene.fogVolumes.try_emplace(id); });
+        offer(!scene.lodGroups.contains(id), "LOD Group", "Rendering", "Use a simpler mesh at a configurable distance.", "Cube",
+              [this, id] { scene.lodGroups.try_emplace(id); });
+    }
+    offer(view->usesVulkan() && !scene.volumes.contains(id), "Post Processing Volume", "Rendering", "Configure the camera's post-processing effects.", "Camera",
+          [this, id] { scene.volumes[id] = scene.post; });
+    offer(!scene.meshes.contains(id), "Mesh Renderer", "Rendering", "Render a mesh with an editable material.", "Cube",
+          [this, id] { scene.meshes.try_emplace(id); });
+    offer(!scene.spins.contains(id), "Spin", "Utilities", "Rotate continuously around the local axes.", "Cube",
+          [this, id] { scene.spins.try_emplace(id); });
+    offer(!scene.cameras.contains(id), "Camera", "Utilities", "Render the scene from this object's position.", "Camera",
+          [this, id] { scene.cameras.try_emplace(id); });
     if (!scene.lights.contains(id))
-        choices << "Directional Light" << "Point Light" << "Spot Light";
-    if (!choices.isEmpty()) {
+        for (auto [name, type, description] : std::initializer_list<std::tuple<QString, int, QString>>{
+                 {"Directional Light", 0, "Illuminate the scene with parallel rays."},
+                 {"Point Light", 1, "Illuminate nearby surfaces in every direction."},
+                 {"Spot Light", 2, "Project light in a configurable cone."}})
+            offer(true, name, "Lighting & Environment", description, "Light",
+                  [this, id, type] { scene.lights[id].type = type; });
+    if (!choices.empty()) {
         layout->addSpacing(7);
-        layout->addWidget(button(
-            "+  Add component",
-            [this, id, choices] {
-                QDialog d(this);
-                d.setWindowTitle("Add component");
-                auto l = new QVBoxLayout(&d);
-                auto text = new QLineEdit;
-                text->setPlaceholderText("Search components");
-                l->addWidget(text);
-                auto list = new QListWidget;
-                list->addItems(choices);
-                list->setCurrentRow(0);
-                l->addWidget(list);
-                connect(text, &QLineEdit::textChanged, &d, [list](QString s) {
-                    list->setCurrentRow(-1);
-                    for (int i = 0; i < list->count(); i++) {
-                        auto it = list->item(i);
-                        it->setHidden(!it->text().contains(s, Qt::CaseInsensitive));
-                        if (!it->isHidden() && list->currentRow() < 0)
-                            list->setCurrentItem(it);
-                    }
-                });
-                connect(list, &QListWidget::itemDoubleClicked, &d, &QDialog::accept);
-                connect(text, &QLineEdit::returnPressed, &d, &QDialog::accept);
-                l->addWidget(button("Add", [&d] { d.accept(); }, "primary"));
-                if (d.exec() != QDialog::Accepted || !list->currentItem())
-                    return;
-                auto k = list->currentItem()->text();
-                if (k == "DovScript") {
-                    guard(this, [&] { openScript(id); });
-                    return;
-                }
-                if (k == "Audio Source")
-                    scene.audioSources.try_emplace(id);
-                else if (k == "Audio Listener")
-                    scene.audioListeners.try_emplace(id);
-                else if (k == "Rigid Body") {
-                    scene.bodies.try_emplace(id);
-                    scene.motion.try_emplace(id);
-                    scene.collisions.try_emplace(id);
-                } else if (k == "Collision")
-                    scene.collisions[id] = {};
-                else if (k == "Motion")
-                    scene.motion[id] = {};
-                else if (k == "Post Processing Volume")
-                    scene.volumes[id] = scene.post;
-                else if (k == "Spin")
-                    scene.spins[id] = {};
-                else if (k == "Camera")
-                    scene.cameras[id] = {};
-                else if (k == "Directional Light" || k == "Point Light" || k == "Spot Light")
-                    scene.lights[id].type = k == "Point Light" ? 1 : k == "Spot Light" ? 2 : 0;
-                else
-                    scene.meshes[id] = {};
-                commit();
-            },
-            "primary"));
+        layout->addWidget(button("+  Add component", [this, choices] {
+            guard(this, [&] { chooseTool(this, "Add Component", "componentCatalog", choices); });
+        }, "primary"));
     }
     layout->addStretch();
     auto uuid = label("ID    " + q(id.substr(0, 8)), "muted");

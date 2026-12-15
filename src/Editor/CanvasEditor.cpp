@@ -1,3 +1,4 @@
+#include <DovEngine/AssetIdentity.hpp>
 #include "CanvasEditor.hpp"
 #include "UI.hpp"
 #include <DovEngine/GameUI.hpp>
@@ -61,8 +62,13 @@ class CanvasPreview final : public QWidget {
                 p.fillRect(QRectF(cell.left(), cell.top(), cell.width() * w.progress, cell.height()), ink);
             if (w.kind == WidgetKind::Image && !w.image.empty()) {
                 auto [it, added] = images.try_emplace(w.image);
-                if (added && !utf8Path(w.image).has_parent_path())
-                    it->second.load(showPath(folder / utf8Path(w.image)));
+                if (added) {
+                    try {
+                        it->second.load(showPath(AssetIdentity::resolve(folder, w.image)));
+                    } catch (const std::exception &) {
+                        // Draw the widget with its fallback tint if the texture is missing.
+                    }
+                }
                 if (!it->second.isNull()) {
                     auto size = QSizeF(it->second.size()).scaled(cell.size(), Qt::KeepAspectRatio);
                     p.setOpacity(w.opacity);
@@ -158,9 +164,11 @@ bool editCanvas(QWidget *parent, GameCanvas &canvas, const fs::path &folder) {
     auto image = new QComboBox;
     image->addItem("No image", QString{});
     if (fs::is_directory(folder))
-        for (auto &entry : fs::directory_iterator(folder))
-            if (entry.is_regular_file())
-                image->addItem(showPath(entry.path().filename()), showPath(entry.path().filename()));
+        for (auto &entry : fs::recursive_directory_iterator(folder))
+            if (entry.is_regular_file() && !entry.is_symlink() && entry.path().extension() != ".meta") {
+                auto name = showPath(entry.path().lexically_relative(folder));
+                image->addItem(name, name);
+            }
     right->addRow("ID", id);
     right->addRow("Group", group);
     right->addRow("Text", text);
@@ -244,7 +252,15 @@ bool editCanvas(QWidget *parent, GameCanvas &canvas, const fs::path &folder) {
             id->setText(q(w->id));
             group->setText(q(w->group));
             text->setText(q(w->text));
-            int item = image->findData(q(w->image));
+            int item = 0;
+            if (!w->image.empty()) {
+                try {
+                    const auto path = AssetIdentity::resolve(folder, w->image);
+                    item = image->findData(showPath(path.lexically_relative(folder)));
+                } catch (const std::exception &) {
+                    item = -1;
+                }
+            }
             if (item < 0) {
                 image->addItem("Missing / " + q(w->image), q(w->image));
                 item = image->count() - 1;
@@ -329,9 +345,13 @@ bool editCanvas(QWidget *parent, GameCanvas &canvas, const fs::path &folder) {
     QObject::connect(modal, &QLineEdit::textEdited, &dialog,
                      [&](const QString &value) { draft.modalGroup = value.toStdString(); });
     QObject::connect(image, &QComboBox::activated, &dialog, [&](int) {
-        if (auto w = current())
-            w->image = image->currentData().toString().toStdString();
-        preview->update();
+        guard(&dialog, [&] {
+            if (auto w = current()) {
+                const auto ref = image->currentData().toString().toStdString();
+                w->image = ref.empty() ? "" : AssetIdentity::reference(folder, AssetIdentity::resolve(folder, ref));
+            }
+            preview->update();
+        });
     });
     QObject::connect(anchor, &QComboBox::activated, &dialog, [&](int i) {
         if (auto w = current())

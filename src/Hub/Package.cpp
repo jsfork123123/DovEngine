@@ -1,3 +1,4 @@
+#include <DovEngine/AssetIdentity.hpp>
 #include "Package.hpp"
 #include <DovEngine/Script.hpp>
 #include <QCryptographicHash>
@@ -92,8 +93,7 @@ void validate(const Project &p) {
     auto asset = [&](const char *dir, const std::string &file) {
         if (file.empty())
             return;
-        validName(QString::fromStdString(file));
-        require(fs::is_regular_file(root / dir / utf8Path(file)), "Missing asset " + file);
+        AssetIdentity::resolve(root / dir,file);
     };
     asset("Textures", scene.environment);
     for (const auto &widget : scene.canvas.widgets) if (widget.kind == WidgetKind::Image) asset("Textures", widget.image);

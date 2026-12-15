@@ -448,12 +448,12 @@ void step(Scene &s, std::vector<ContactPair> *pairs) {
             auto &object = s.at(id);
             if (b.mode == BodyMode::Dynamic && b.allowSleep && b.idle >= sleepTime &&
                 glm::dot(m.velocity, m.velocity) < .0001f &&
-                glm::dot(b.angularVelocity, b.angularVelocity) < .0001f && m.force == Vec3(0) &&
+                glm::dot(b.angularVelocity, b.angularVelocity) < .0001f && s.appliedForce(id, m.force) == Vec3(0) &&
                 m.impulse == Vec3(0) && m.acceleration == Vec3(0) && b.torque == Vec3(0))
                 continue;
             Vec3 acceleration(0);
             if (b.mode != BodyMode::Kinematic) {
-                acceleration = m.acceleration + m.force / m.mass + (m.useGravity ? s.gravity : Vec3(0));
+                acceleration = m.acceleration + s.appliedForce(id, m.force) / m.mass + (m.useGravity ? s.gravity : Vec3(0));
                 m.velocity += m.impulse / m.mass;
                 m.impulse = Vec3(0);
             }
@@ -477,7 +477,7 @@ void step(Scene &s, std::vector<ContactPair> *pairs) {
                 continue;
             auto &m = s.motion.at(id);
             auto &object = s.at(id);
-            auto acceleration = m.acceleration + m.force / m.mass + (m.useGravity ? s.gravity : Vec3(0));
+            auto acceleration = m.acceleration + s.appliedForce(id, m.force) / m.mass + (m.useGravity ? s.gravity : Vec3(0));
             m.velocity += m.impulse / m.mass;
             m.impulse = Vec3(0);
             auto delta = h * (m.velocity + .5f * h * acceleration);
@@ -505,7 +505,7 @@ void step(Scene &s, std::vector<ContactPair> *pairs) {
             continue;
         }
         auto &m = s.motion.at(id);
-        if (glm::length(m.velocity) < .015f && glm::length(b.angularVelocity) < .02f && m.force == Vec3(0) &&
+        if (glm::length(m.velocity) < .015f && glm::length(b.angularVelocity) < .02f && s.appliedForce(id, m.force) == Vec3(0) &&
             m.acceleration == Vec3(0) && b.torque == Vec3(0)) {
             b.idle = std::min(sleepTime, b.idle + dt);
             if (b.idle >= sleepTime)

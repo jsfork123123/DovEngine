@@ -1,3 +1,4 @@
+#include <DovEngine/Assets.hpp>
 #include <DovEngine/GameUI.hpp>
 #include "Viewport.hpp"
 #include <QMouseEvent>
@@ -10,6 +11,7 @@
 #include <QWheelEvent>
 #include <QPainterPath>
 #include <algorithm>
+#include <limits>
 namespace Dov {
 Viewport::Viewport(Scene &s) : scene(s) {
     setFocusPolicy(Qt::StrongFocus);
@@ -29,18 +31,39 @@ Viewport::Viewport(Scene &s) : scene(s) {
         pivot = {};
     }
 }
-QImage Viewport::preview(const Mesh &material) {
+QImage Viewport::preview(const Mesh &material, bool preserveShape) {
     Scene preview;
     auto id = preview.create("Preview", "Sphere");
     preview.meshes[id] = material;
-    preview.meshes[id].shape = "Sphere";
+    if (!preserveShape) {
+        preview.meshes[id].shape = "Sphere";
+    } else if (material.shape.starts_with("model:")) {
+        const auto &model = Assets::model(material.shape.substr(6));
+        Vec3 low(std::numeric_limits<float>::max()), high(std::numeric_limits<float>::lowest());
+        for (const auto &triangle : model.triangles)
+            for (const auto &vertex : triangle) {
+                low = glm::min(low, vertex);
+                high = glm::max(high, vertex);
+            }
+        if (!model.triangles.empty()) {
+            const auto extent = high - low;
+            const float size = std::max({extent.x, extent.y, extent.z});
+            if (size > .00001f) {
+                auto &pose = preview.at(id).transform;
+                pose.scale = Vec3(1.f / size);
+                pose.position = -(high + low) * (.5f / size);
+            }
+        }
+    }
     auto light = preview.create("Softbox", "Light");
     preview.at(light).transform.rotation = {-35, -30, 0};
     preview.lights[light].intensity = 1.6f;
     Camera camera;
     camera.background = {.104f, .105f, .116f};
     camera.skybox = false;
-    auto frame = compose(preview, camera, glm::translate(Mat4(1), Vec3(0, 0, 1.22f)), 1, false, true);
+    const Transform viewpoint = preserveShape ? Transform{{1.15f, .8f, 1.7f}, {-21, 33, 0}} :
+                                                Transform{{0, 0, 1.22f}};
+    auto frame = compose(preview, camera, viewpoint.matrix(), 1, false, rhi->indexed());
     auto &im = rhi->render(frame, 156, 156);
     return QImage(im.pixels.data(), im.width, im.height, QImage::Format_RGBA8888).copy();
 }
@@ -322,7 +345,7 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
         }
     }
     try {
-        auto hit = pick(scene, vp, {float(2 * last.x() / width() - 1), float(1 - 2 * last.y() / height())});
+        auto hit = pick(scene, vp, {float(2 * last.x() / width() - 1), float(1 - 2 * last.y() / height())}, eye.position);
         if (select)
             select(hit.value_or(""));
     } catch (const std::exception &e) {

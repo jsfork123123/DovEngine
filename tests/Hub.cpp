@@ -66,7 +66,7 @@ int main(int argc, char **argv) {
     };
     click("Create project", tmp.path());
     auto p = hub();
-    if (!p || p->load().meshes.empty() || !fs::exists(p->file))
+    if (!p || !p->load().camera() || !p->load().scripts.empty() || !fs::exists(p->file))
         return 2;
     auto other = Project::create(pathOf(tmp.path()), "Other project", "Empty 3D");
     auto order = QStringList{showPath(other.file), showPath(p->file)};

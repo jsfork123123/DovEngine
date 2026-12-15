@@ -1,8 +1,11 @@
 #include "CanvasEditor.hpp"
+#include "AssetExplorer.hpp"
+#include <DovEngine/AssetIdentity.hpp>
 #include "../Hub/Package.hpp"
-#include "../Hub/FirstPerson.hpp"
+#include "Catalog.hpp"
 #include "Editor.hpp"
 #include <algorithm>
+#include <QDesktopServices>
 namespace Dov {
 fs::path Editor::cache() const {
     return project.root() / "Cache" / (project.mainScene().filename().string() + ".autosave");
@@ -169,13 +172,7 @@ void Editor::toolbar() {
         connect(a, &QAction::triggered, this, [this, fn] { guard(this, fn); });
         return a;
     };
-    action(file, "Import asset…", QKeySequence("Ctrl+I"), [this] {
-        auto file = QFileDialog::getOpenFileName(this, "Import asset", {},
-                                                 "Assets (*.obj *.stl *.glb *.gltf *.fbx *.3ds *.ply *.dae "
-                                                 "*.png *.jpg *.jpeg *.tga *.bmp *.ppm *.hdr *.wav *.dovscript)");
-        if (!file.isEmpty())
-            importAsset(pathOf(file));
-    });
+    action(file, "Import assets…", QKeySequence("Ctrl+I"), [this] { assets->importFiles(); });
     action(file, "Save scene", QKeySequence::Save, [this] { save(); });
     action(file, "Save scene as…", QKeySequence::SaveAs, [this] {
         if (playing)
@@ -235,16 +232,28 @@ void Editor::toolbar() {
     action(file, "Close", QKeySequence::Close, [this] { close(); });
     action(edit, "Undo", QKeySequence::Undo, [this] { history(false); });
     action(edit, "Redo", QKeySequence::Redo, [this] { history(true); });
-    action(edit, "Copy object", QKeySequence::Copy, [this] { copy(); });
-    action(edit, "Paste object", QKeySequence::Paste, [this] { paste(); });
+    action(edit, "Copy", QKeySequence::Copy, [this] {
+        if (assets->hasListFocus()) assets->copySelection();
+        else copy();
+    });
+    action(edit, "Paste", QKeySequence::Paste, [this] {
+        if (assets->hasListFocus()) assets->paste();
+        else paste();
+    });
     action(edit, "Duplicate", QKeySequence("Ctrl+D"), [this] {
-        if (scene.contains(selection)) {
+        if (assets->hasListFocus()) {
+            assets->paste(true);
+        } else if (scene.contains(selection)) {
             selection = scene.duplicate(selection);
             scene.at(selection).transform.position.x += .6f;
             commit();
         }
     });
     action(edit, "Delete", QKeySequence(Qt::Key_Delete), [this] {
+        if (assets->hasListFocus()) {
+            assets->trashSelection();
+            return;
+        }
         std::vector<Id> ids;
         for (auto w : tree->selectedItems())
             ids.push_back(w->data(0, Qt::UserRole).toString().toStdString());
@@ -254,25 +263,7 @@ void Editor::toolbar() {
         selection.clear();
         commit();
     });
-    for (auto name : {"Empty", "Cube", "Triangle", "Sphere", "Cylinder", "Capsule", "Plane", "Quad", "Sprite",
-                      "Camera", "Light"})
-        action(createMenu, name, {}, [this, name] { create(name); });
-    auto gameplay = createMenu->addMenu("Gameplay");
-    for (int kind = 0; kind < 3; ++kind) {
-        action(gameplay, kind == 0 ? "Install gameplay scripts" : kind == 1 ? "First person player" : "AI drone", {}, [this, kind] {
-            if (playing) return;
-            installGameplay(project.root() / "Assets/Scripts");
-            browse();
-            if (kind == 0) return;
-            if (kind == 1)
-                for (auto &[id, scripts] : scene.scripts)
-                    for (auto &script : scripts)
-                        if (script.file == "DovPilot.dovscript")
-                            throw std::runtime_error("This scene already contains a first person player.");
-            selection = kind == 1 ? addPilot(scene, {0, .91f, 0}) : addDrone(scene, {0, 1.56f, -8});
-            commit();
-        });
-    }
+    action(createMenu, "Create Object…", QKeySequence("Ctrl+Shift+N"), [this] { createObject(); });
     auto window = menuBar()->addMenu("Window");
     window->setObjectName("window");
     if(view->usesVulkan()){
@@ -387,7 +378,7 @@ void Editor::panels() {
     row->addWidget(search);
     auto add = new QPushButton("+");
     add->setObjectName("primary");
-    add->setMenu(createMenu);
+    connect(add,&QPushButton::clicked,this,[this]{ guard(this,[this]{createObject();}); });
     add->setToolTip("Create GameObject");
     row->addWidget(add);
     tree = new Hierarchy;
@@ -438,35 +429,90 @@ void Editor::panels() {
     browser->setObjectName("panelBody");
     auto flow = new QVBoxLayout(browser);
     flow->setContentsMargins(6, 5, 6, 5);
-    auto bar = new QHBoxLayout;
-    flow->addLayout(bar);
-    bar->addWidget(button("Import…", [this] {
-        guard(this, [this] {
-            auto file =
-                QFileDialog::getOpenFileName(this, "Import asset", {},
-                                             "Assets (*.obj *.stl *.glb *.gltf *.fbx *.3ds *.ply "
-                                             "*.dae *.png *.jpg *.jpeg *.tga *.bmp *.ppm *.hdr *.wav *.dovscript)");
-            if (!file.isEmpty())
-                importAsset(pathOf(file));
-        });
-    }));
-    bar->addWidget(button("+ Material", [this] { guard(this, [this] { saveMaterial(); }); }));
-    bar->addWidget(button("Refresh", [this] {
-        guard(this, [this] {
-            Assets::use(project.root() / "Assets");
-            browse();
-            inspect();
-            view->update();
-        });
-    }));
-    bar->addStretch();
-    assets = new QTreeWidget;
-    assets->setHeaderHidden(true);
-    assets->setIndentation(18);
+    flow->addWidget(button("+ Material", [this] { guard(this, [this] { saveMaterial(); }); }));
+    assets = new AssetExplorer(project.root() / "Assets");
     flow->addWidget(assets);
-    connect(assets, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *i) {
-        guard(this, [&] { assetOpen(pathOf(i->data(0, Qt::UserRole).toString())); });
-    });
+    assets->open = [this](const auto &file) { assetOpen(file); };
+    assets->import = [this](const auto &file) { importAsset(file, false); };
+    assets->applyToScene = [this](const auto &file) { importAsset(file); };
+    assets->changed = [this] {
+        Assets::use(project.root() / "Assets");
+        view->update();
+    };
+    assets->reimport = [this](const fs::path &file) {
+        if (playing) throw std::runtime_error("Stop Play Mode before reimporting");
+        const auto relative = file.lexically_relative(project.root() / "Assets");
+        if (relative.empty()) return;
+        const auto category = *relative.begin();
+        Assets::use(project.root() / "Assets");
+        if (category == "Textures") Assets::texture(AssetIdentity::reference(project.root() / "Assets/Textures", file));
+        else if (category == "Models") Assets::model(AssetIdentity::reference(project.root() / "Assets/Models", file));
+        else if (category == "Audio" && file.extension() == ".wav") Audio::validateWav(file);
+        else if (file.extension() == ".dovscript") Script::compile(read(file));
+        else if (file.extension() == ".dovmat") loadMaterialFile(file);
+        else throw std::runtime_error("Reimport is unavailable for this format");
+        view->update();
+    };
+    assets->references = [this] {
+        std::vector<AssetUse> uses;
+        auto add = [&](const char *folder, const std::string &ref, QString owner) {
+            if (!ref.empty()) uses.push_back({project.root() / "Assets" / folder, ref, owner});
+        };
+        for (const auto &[id, mesh] : scene.meshes) {
+            auto owner = q(scene.at(id).name);
+            if (mesh.shape.starts_with("model:")) add("Models", mesh.shape.substr(6), owner);
+            add("Textures", mesh.texture, owner);
+            for (const auto &map : mesh.maps) add("Textures", map, owner);
+        }
+        for (const auto &[id, source] : scene.audioSources)
+            add("Audio", source.clip, q(scene.at(id).name));
+        for (const auto &[id, scripts] : scene.scripts)
+            for (const auto &script : scripts) add("Scripts", script.file, q(scene.at(id).name));
+        for (const auto &widget : scene.canvas.widgets) add("Textures", widget.image, q(widget.id));
+        add("Textures", scene.environment, "Environment");
+        return uses;
+    };
+    assets->preview = [this](const auto &file) {
+        const auto relative = file.lexically_relative(project.root() / "Assets");
+        if (relative.empty()) return;
+        const auto category = *relative.begin();
+        QDialog dialog(this);
+        dialog.setWindowTitle("Preview / " + showPath(file.filename()));
+        auto content = new QVBoxLayout(&dialog);
+        if (file.extension() == ".wav" && category == "Audio") {
+            Audio::Playback playback;
+            Scene preview;
+            auto id = preview.create("Preview");
+            auto &source = preview.audioSources[id];
+            source.clip = AssetIdentity::reference(project.root() / "Assets/Audio", file);
+            source.spatial = false;
+            playback.start(project.root() / "Assets/Audio");
+            playback.update(preview);
+            content->addWidget(label("Playing " + showPath(file.filename())));
+            content->addWidget(button("Close", [&dialog] { dialog.accept(); }));
+            dialog.exec();
+            return;
+        }
+        QImage image;
+        if (file.extension() == ".dovmat") {
+            image = view->preview(loadMaterialFile(file));
+        } else if (category == "Models") {
+            Mesh mesh;
+            auto ref = AssetIdentity::reference(project.root() / "Assets/Models", file);
+            mesh.shape = "model:" + ref;
+            image = view->preview(mesh, true);
+        } else if (category == "Textures") {
+            auto ref = AssetIdentity::reference(project.root() / "Assets/Textures", file);
+            const auto &texture = Assets::texture(ref);
+            image = QImage(reinterpret_cast<const uchar *>(texture.rgba.data()), texture.width, texture.height, QImage::Format_RGBA8888).copy();
+        } else {
+            throw std::runtime_error("No preview available for this asset");
+        }
+        auto display = new QLabel;
+        display->setPixmap(QPixmap::fromImage(image.scaled(512, 512, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+        content->addWidget(display);
+        dialog.exec();
+    };
     bottom->addTab(browser, "Project");
     auto panel = new QWidget;
     panel->setObjectName("panelBody");
@@ -499,40 +545,14 @@ void Editor::panels() {
     setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
 }
 void Editor::browse() {
-    assets->clear();
-    auto base = project.root() / "Assets";
-    if (!fs::is_directory(base))
-        return;
-    std::map<fs::path, QTreeWidgetItem *> nodes;
-    nodes[base] = assets->invisibleRootItem();
-    for (auto &e : fs::recursive_directory_iterator(base)) {
-        auto file = e.path();
-        if (e.is_regular_file() && file.extension() == ".meta")
-            continue;
-        auto parent = nodes.at(file.parent_path());
-        auto node = new QTreeWidgetItem(parent, {showPath(file.filename())});
-        nodes[file] = node;
-        node->setData(0, Qt::UserRole, showPath(file));
-        node->setIcon(0, objectIcon(e.is_directory() ? "Group" : "Cube"));
-        if (file.extension() == ".dovscene" || file.extension() == ".dovscript") {
-            parent->setExpanded(true);
-            node->setForeground(0, QColor("#ff9aaa"));
-        }
-    }
-    for (QString folder : {"Scenes", "Scripts", "Audio"})
-        for (int i = 0; i < assets->topLevelItemCount(); ++i)
-            if (assets->topLevelItem(i)->text(0) == folder) {
-                auto scenes = assets->takeTopLevelItem(i);
-                assets->insertTopLevelItem(0, scenes);
-                scenes->setExpanded(true);
-                break;
-            }
+    assets->setRoot(project.root() / "Assets");
+    assets->refresh();
 }
 void Editor::assetOpen(const fs::path &path) {
     if (playing || !fs::is_regular_file(path))
         return;
-    if (path.extension() == ".dovscript" && path.parent_path() == project.root() / "Assets/Scripts") {
-        openScript({}, showPath(path.filename()).toStdString());
+    if (path.extension() == ".dovscript") {
+        openScript({}, AssetIdentity::reference(project.root() / "Assets/Scripts", path));
         return;
     }
     if (path.extension() == ".dovmat") {
@@ -548,7 +568,10 @@ void Editor::assetOpen(const fs::path &path) {
         return;
     }
     if (path.extension() != ".dovscene") {
-        importAsset(path);
+        if (path.extension() == ".wav")
+            assets->preview(path);
+        else if (!QDesktopServices::openUrl(QUrl::fromLocalFile(showPath(path))))
+            throw std::runtime_error("Cannot open this file in its associated application");
         return;
     }
     if (!confirm())
@@ -575,7 +598,7 @@ void Editor::dropEvent(QDropEvent *e) {
             guard(this, [&] { importAsset(pathOf(url.toLocalFile())); });
     e->acceptProposedAction();
 }
-void Editor::importAsset(const fs::path &file) {
+void Editor::importAsset(const fs::path &file, bool applyToScene) {
     if (playing)
         throw std::runtime_error("Stop Play Mode before importing");
     auto ext = showPath(file.extension()).toLower();
@@ -588,6 +611,7 @@ void Editor::importAsset(const fs::path &file) {
             throw std::runtime_error("An audio clip with that name already exists");
         Audio::validateWav(file);
         if (!fs::exists(destination)) fs::copy_file(file,destination);
+        AssetIdentity::reference(folder, destination);
         browse();
         inspect();
         statusBar()->showMessage("Audio imported / "+showPath(file.filename()),4500);
@@ -596,7 +620,9 @@ void Editor::importAsset(const fs::path &file) {
     if (ext == ".dovscript") {
         auto folder = project.root() / "Assets/Scripts";
         auto name = showPath(file.filename()).toStdString();
-        auto destination = Script::location(folder, name);
+        auto local = fs::absolute(file).lexically_relative(fs::absolute(folder));
+        auto destination = !local.empty() && *local.begin() != ".." ?
+            AssetIdentity::resolve(folder, showPath(local).toStdString()) : Script::location(folder, name);
         auto text = Script::source(file.parent_path(), name);
         Script::compile(text);
         fs::create_directories(folder);
@@ -604,9 +630,10 @@ void Editor::importAsset(const fs::path &file) {
             write(destination, text);
         else if (!fs::equivalent(destination, file))
             throw std::runtime_error("A script with this name exists. Rename the file before importing.");
+        auto ref = AssetIdentity::reference(folder, destination);
         browse();
-        if (scene.contains(selection))
-            attachScript(selection, name);
+        if (applyToScene && scene.contains(selection))
+            attachScript(selection, ref);
         else
             statusBar()->showMessage("Script imported. Select an object and click Script to attach it.",
                                      4500);
@@ -617,19 +644,29 @@ void Editor::importAsset(const fs::path &file) {
     bool image = images.contains(ext);
     if (!image && !formats.contains(ext))
         throw std::runtime_error("Unsupported file format");
-    auto name = Assets::importFile(file, image);
+    auto folder = project.root() / "Assets" / (image ? "Textures" : "Models");
+    auto local = fs::absolute(file).lexically_relative(fs::absolute(folder));
+    auto name = !local.empty() && *local.begin() != ".." ? showPath(local).toStdString() : Assets::importFile(file, image);
+    auto ref = AssetIdentity::reference(folder, folder / utf8Path(name));
+    if (image) Assets::texture(ref);
+    else Assets::model(ref);
+    if (!applyToScene) {
+        log("Imported " + name);
+        browse();
+        return;
+    }
     if (image) {
         if (!scene.meshes.contains(selection))
             selection = scene.create(showPath(file.stem()).toStdString(), "Sprite");
         auto &m = scene.meshes.at(selection);
         m.albedo = Vec3(1);
-        m.texture = name;
+        m.texture = ref;
         if (m.shape == "Sprite") {
-            auto &t = Assets::texture(name);
+            auto &t = Assets::texture(ref);
             scene.at(selection).transform.scale.x = float(t.width) / t.height;
         }
     } else {
-        selection = scene.create(showPath(file.stem()).toStdString(), "model:" + name);
+        selection = scene.create(showPath(file.stem()).toStdString(), "model:" + ref);
         scene.at(selection).transform.position.y = .5f;
         scene.meshes.at(selection).albedo = Vec3(.85f);
     }
@@ -762,6 +799,67 @@ void Editor::history(bool redo) {
     setWindowModified(checkpoint != saved);
     refresh();
 }
+void Editor::createObject() {
+    if (playing) return;
+    std::vector<CatalogItem> items;
+    auto entry=[&](QString category,QString title,QString detail,QString glyph,std::function<void()> apply) {
+        items.push_back({title,category,detail,glyph,std::move(apply)});
+    };
+    auto primitive=[&](QString category,QString name,QString detail) {
+        entry(category,name,detail,name,[this,name]{create(name.toStdString());});
+    };
+    entry("Empty Object","Empty Object","Transform-only object for grouping or scripts.","Group",[this]{create("Empty");});
+    for (auto name:{"Cube","Sphere","Cylinder","Capsule","Plane"})
+        primitive("3D Objects",name,"Primitive mesh with a configurable material.");
+    for (auto name:{"Sprite","Quad","Triangle"})
+        primitive("2D Objects",name,"Flat geometry that can use a texture.");
+    for (int type=0;type<3;++type) {
+        QString name=QStringList{"Directional Light","Point Light","Spot Light"}[type];
+        entry("Lighting",name,"Light source with adjustable color and intensity.","Light",[this,type,name]{
+            selection=scene.create(name.toStdString(),"Light");
+            scene.at(selection).transform={{2,4,2},{-45,-25,0}};
+            scene.lights[selection].type=type;
+            commit();
+        });
+    }
+    primitive("Camera","Camera","Viewpoint used to render the game.");
+    entry("Audio","Audio Source","Attach a positional or non-positional WAV sound.","Group",[this]{
+        selection=scene.create("Audio Source");
+        scene.audioSources[selection]={};commit();
+    });
+    entry("Audio","Audio Listener","Listening position for spatial audio.","Group",[this]{
+        selection=scene.create("Audio Listener");
+        scene.audioListeners[selection]={};commit();
+    });
+    entry("Lighting", "Ambient Light", "Add uniform illumination to the scene.", "Light", [this] {
+        selection = scene.create("Ambient Light");
+        scene.ambientLights.try_emplace(selection);
+        commit();
+    });
+    entry("Environment", "Fog Volume", "Blend distance fog around the camera.", "Light", [this] {
+        selection = scene.create("Fog Volume");
+        scene.fogVolumes.try_emplace(selection);
+        commit();
+    });
+    entry("Environment","Sky Camera","Camera with a procedural sky.","Camera",[this]{
+        selection=scene.create("Sky Camera","Camera");
+        scene.at(selection).transform=view->eye;
+        scene.cameras[selection].skybox=true;
+        commit();
+    });
+    entry("Physics","Rigid Body","Dynamic object with Motion and a box collider.","Cube",[this]{
+        selection=scene.create("Rigid Body");
+        scene.at(selection).transform.position.y=1;
+        scene.bodies[selection]={};scene.motion[selection]={};scene.collisions[selection]={};commit();
+    });
+    if (view->usesVulkan()) entry("Effects","Post Processing Volume","Volume with scene post-processing overrides.","Cube",[this]{
+        selection=scene.create("Post Processing Volume");scene.volumes[selection]=scene.post;commit();
+    });
+    entry("User Interface","Game UI Canvas","Edit the screen-space canvas for this scene.","Group",[this]{
+        if (editCanvas(this,scene.canvas,project.root()/"Assets/Textures")) commit();
+    });
+    chooseTool(this,"Create object","recentObjects",items);
+}
 void Editor::create(std::string kind) {
     selection = scene.create(kind, kind);
     auto &t = scene.at(selection).transform;
@@ -814,6 +912,15 @@ void Editor::paste() {
         add(source.meshes, scene.meshes);
         add(source.spins, scene.spins);
         add(source.collisions, scene.collisions);
+        add(source.motion, scene.motion);
+        add(source.bodies, scene.bodies);
+        add(source.audioSources, scene.audioSources);
+        add(source.audioListeners, scene.audioListeners);
+        add(source.volumes, scene.volumes);
+        add(source.constantForces, scene.constantForces);
+        add(source.ambientLights, scene.ambientLights);
+        add(source.fogVolumes, scene.fogVolumes);
+        add(source.lodGroups, scene.lodGroups);
         add(source.cameras, scene.cameras);
         add(source.lights, scene.lights);
         add(source.scripts, scene.scripts);

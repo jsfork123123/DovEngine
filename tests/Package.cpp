@@ -1,3 +1,4 @@
+#include <DovEngine/AssetIdentity.hpp>
 #include "Package.hpp"
 #include <DovEngine/Script.hpp>
 #include <QProcess>
@@ -26,6 +27,18 @@ int main(int argc, char **argv) {
     check(dir.isValid(), "temp path");
     auto base = fs::path(dir.path().toStdU16String());
     auto p = Project::create(base, "City Drift", "Sky Pilot");
+    auto scene = p.load();
+    auto scriptDir = p.root() / "Assets/Scripts";
+    fs::create_directory(scriptDir / "Nested");
+    auto script = AssetIdentity::reference(scriptDir, scriptDir / "Pilot.dovscript");
+    AssetIdentity::move(scriptDir, scriptDir / "Pilot.dovscript", scriptDir / "Nested/Pilot.dovscript");
+    for (auto &[id, list] : scene.scripts)
+        for (auto &entry : list)
+            if (entry.file == "Pilot.dovscript") {
+                entry.file = script;
+                scene.constantForces[id] = Vec3(0);
+            }
+    write(p.mainScene(), scene.serialize());
     write(p.root() / "ProjectSettings/controls.txt", "custom");
     write(p.root() / "Cache/old", "cache");
     write(p.root() / "Builds/old", "irrelevant");
@@ -50,7 +63,7 @@ int main(int argc, char **argv) {
 #endif
     auto exe = buildGame(restored, bin, base / "Out", windows);
     reject([&] { buildGame(restored, bin, base / "Out", windows); });
-    write(restored.root() / "Assets/Scripts/Pilot.dovscript", "broken");
+    write(restored.root() / "Assets/Scripts/Nested/Pilot.dovscript", "broken");
     reject([&] { buildGame(restored, bin, base / "Bad", windows); });
     fs::remove_all(p.root());
     fs::remove_all(restored.root());

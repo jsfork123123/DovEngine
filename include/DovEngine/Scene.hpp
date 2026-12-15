@@ -140,6 +140,17 @@ struct HudLine {
     float x, y, size;
     Vec3 color;
 };
+struct AmbientLight {
+    Vec3 color{1};
+    float intensity = .2f;
+};
+struct FogVolume {
+    float radius = 8.f, density = .08f;
+};
+struct LodGroup {
+    float distance = 25.f;
+    std::string farShape = "Cube";
+};
 struct Scene {
     // Play-session data only. Cleared on stop and excluded from scene files.
     std::vector<HudLine> hud;
@@ -167,6 +178,11 @@ struct Scene {
     std::map<Id, Collision> collisions;
     std::map<Id, Light> lights;
     std::map<Id, std::vector<ScriptComponent>> scripts;
+    std::map<Id, Vec3> constantForces;
+    std::map<Id, AmbientLight> ambientLights;
+    std::map<Id, FogVolume> fogVolumes;
+    std::map<Id, LodGroup> lodGroups;
+    Vec3 appliedForce(const Id &id, Vec3 force) const;
     Id create(std::string name, std::string shape = "Empty");
     Object &at(const Id &id);
     const Object &at(const Id &id) const;

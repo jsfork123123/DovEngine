@@ -1,3 +1,4 @@
+#include <DovEngine/AssetIdentity.hpp>
 #include <DovEngine/DriverProbe.hpp>
 #include "Editor.hpp"
 #define SDL_MAIN_HANDLED
@@ -42,11 +43,16 @@ void Editor::verify(const QString &path) {
         check(tmp.isValid(), "Temporary project");
         auto previous = project;
         project = Project::create(pathOf(tmp.path()), "ImportTest", "Empty 3D");
+        scene = project.load();
+        selection.clear();
+        checkpoint = saved = scene.serialize();
         Assets::use(project.root() / "Assets");
         importAsset(fixtureDir / "peak.obj");
         importAsset(fixtureDir / "stripes.ppm");
-        check(scene.meshes.at(selection).shape == "model:peak.obj" &&
-                  scene.meshes.at(selection).texture == "stripes.ppm",
+        const auto &mesh = scene.meshes.at(selection);
+        check(mesh.shape.starts_with("model:") &&
+                  AssetIdentity::resolve(project.root() / "Assets/Models", mesh.shape.substr(6)).filename() == "peak.obj" &&
+                  AssetIdentity::resolve(project.root() / "Assets/Textures", mesh.texture).filename() == "stripes.ppm",
               "Import pipeline");
         if(view->usesVulkan()){
             check(materialBall&&!materialBall->pixmap().isNull(),"Missing preview");
@@ -60,10 +66,12 @@ void Editor::verify(const QString &path) {
         if (pilot) {
             createScript(selection, "Verify.dovscript");
             check(scene.scripts.contains(selection), "Script creation or attachment failed");
-            check(scene.scripts.at(selection).front().file == "Verify.dovscript", "Wrong script attached");
+            check(AssetIdentity::resolve(project.root() / "Assets/Scripts",
+                                         scene.scripts.at(selection).front().file).filename() == "Verify.dovscript",
+                  "Wrong script attached");
             check(Script::fields(
                       Script::compile(Script::source(project.root() / "Assets/Scripts", "Verify.dovscript")))
-                          .at("speed") == 4,
+                          .empty(),
                   "Script save");
             auto second = project.root() / "Assets/Scripts/Second.dovscript";
             write(second, Script::starter("Second"));
@@ -72,6 +80,25 @@ void Editor::verify(const QString &path) {
             attachScript(selection, "Second.dovscript");
             check(scene.scripts.at(selection).size() == 2, "Duplicate attachment prevention");
         }
+        auto attached = selection;
+        auto initial = scene.serialize();
+        scene.constantForces[attached] = {4, 0, 0};
+        scene.motion[attached].useGravity = false;
+        scene.lodGroups[attached] = {1000, "Quad"};
+        scene.ambientLights[attached] = {};
+        scene.fogVolumes[attached] = {};
+        commit();
+        auto edited = scene.serialize();
+        history(false);
+        check(scene.serialize() == initial, "Component undo");
+        history(true);
+        check(scene.serialize() == edited, "Component redo");
+        run(true);
+        check(playing, "Component play");
+        simulation.advance(scene, .1f);
+        const bool moved = scene.motion.at(attached).velocity.x > 0;
+        run(false);
+        check(moved && scene.serialize() == edited, "Component Play Mode and Stop restore");
         save();
         check(project.load().serialize() == scene.serialize(), "Scene save and reload");
         project = previous;

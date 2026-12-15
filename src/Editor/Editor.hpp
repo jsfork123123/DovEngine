@@ -4,6 +4,7 @@
 #include <DovEngine/Audio.hpp>
 #include "Viewport.hpp"
 namespace Dov {
+class AssetExplorer;
 class Hierarchy final : public QTreeWidget {
   public:
     std::function<void(Id, Id)> parentItem;
@@ -39,7 +40,7 @@ class Editor final : public QMainWindow {
     QLineEdit *search{};
     QScrollArea *inspector{};
     QPlainTextEdit *console{};
-    QTreeWidget *assets{};
+    AssetExplorer *assets{};
     QTabBar *tabs{};
     QToolBar *tools{};
     QMenu *createMenu{};
@@ -66,6 +67,7 @@ class Editor final : public QMainWindow {
     void commit(bool rebuild = true);
     void history(bool redo);
     void create(std::string kind);
+    void createObject();
     void copy();
     void paste();
     void save();
@@ -76,7 +78,7 @@ class Editor final : public QMainWindow {
     void refresh();
     void closeEvent(QCloseEvent *) override;
     void assetOpen(const fs::path &path);
-    void importAsset(const fs::path &path);
+    void importAsset(const fs::path &path, bool applyToScene = true);
     void saveMaterial();
     void dragEnterEvent(QDragEnterEvent *) override;
     void dropEvent(QDropEvent *) override;

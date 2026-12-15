@@ -165,7 +165,7 @@ class Runner extends Behaviour:
         w.stop(multi);
     }
     auto starter = Script::compile(Script::starter("Move"));
-    check(Script::fields(starter).contains("turn"), "starter");
+    check(Script::fields(starter).empty(), "starter");
     fs::remove_all(root);
     std::cout << "Script VM OK\n";
 }

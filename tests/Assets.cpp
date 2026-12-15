@@ -1,3 +1,4 @@
+#include <DovEngine/AssetIdentity.hpp>
 #include <DovEngine/Assets.hpp>
 using namespace Dov;
 int main(int argc, char **argv) {
@@ -21,5 +22,26 @@ int main(int argc, char **argv) {
         return 4;
     } catch (std::exception &) {
     }
+    auto textures = root / "Textures";
+    auto subfolder = textures / "UI";
+    fs::create_directory(subfolder);
+    auto old = textures / tex;
+    auto renamed = subfolder / "New Name.ppm";
+    auto id = AssetIdentity::reference(textures, old);
+    AssetIdentity::move(textures, old, renamed);
+    Assets::use(root);
+    if (AssetIdentity::resolve(textures, id) != renamed || AssetIdentity::resolve(textures, tex) != renamed ||
+        Assets::texture(id).rgba.front() != 0xff0000ff)
+        return 5;
+    auto second = textures / "Another.ppm";
+    AssetIdentity::move(textures, renamed, second);
+    AssetIdentity::invalidate();
+    if (AssetIdentity::resolve(textures, id) != second || AssetIdentity::resolve(textures, tex) != second ||
+        AssetIdentity::resolve(textures, "UI\\New Name.ppm") != second)
+        return 6;
+    auto copied = textures / "Copied.ppm";
+    fs::copy_file(second, copied);
+    if (AssetIdentity::reference(textures, copied) == id)
+        return 7;
     fs::remove_all(root);
 }

@@ -213,7 +213,11 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
     vec(Vec3(world[3]));
     vec(light);
     f.texels.push_back(uint32_t(lights.size()));
-    vec(s.ambient * (s.air.sync ? .08f + .92f * day : 1.f));
+    Vec3 ambient = s.ambient * (s.air.sync ? .08f + .92f * day : 1.f);
+    for (const auto &[id, light] : s.ambientLights)
+        if (s.enabled(id))
+            ambient += light.color * light.intensity;
+    vec(ambient);
     scalar(!indexed || s.environment.empty() ? 0.f : s.environmentPower);
     for (auto &[transform, l] : lights) {
         vec(Vec3(transform[3]));
@@ -227,7 +231,13 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
     }
     scalar(s.air.phase);
     scalar(s.air.haze);
-    scalar(s.air.fog);
+    float fogDensity = s.air.fog;
+    for (const auto &[id, fog] : s.fogVolumes)
+        if (s.enabled(id)) {
+            const float distance = glm::distance(Vec3(world[3]), Vec3(s.world(id)[3]));
+            fogDensity += (1.f - glm::smoothstep(0.f, fog.radius, distance)) * fog.density;
+        }
+    scalar(fogDensity);
     scalar(s.air.base);
     scalar(s.air.height);
     scalar(s.air.falloff);
@@ -266,13 +276,21 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
     for (auto &o : s.objects) {
         if (!s.meshes.contains(o.id) || !s.enabled(o.id))
             continue;
-        auto &mesh = s.meshes.at(o.id);
+        auto model = s.world(o.id);
+        const auto &source = s.meshes.at(o.id);
+        std::optional<Mesh> fallback;
+        if (auto lod = s.lodGroups.find(o.id); lod != s.lodGroups.end() &&
+            glm::distance(Vec3(model[3]), Vec3(world[3])) >= lod->second.distance) {
+            if (lod->second.farShape == "None") continue;
+            fallback = source;
+            fallback->shape = lod->second.farShape;
+        }
+        const auto &mesh = fallback ? *fallback : source;
         auto sampling = mesh.sampling;
         if (graphics.overrideScene) {
             sampling.maxSize = std::min(sampling.maxSize, graphics.textureSize);
             sampling.anisotropy = graphics.anisotropy;
         }
-        auto model = s.world(o.id);
         if (shadows && mesh.shape != "Sprite" && mesh.shape != "Triangle") {
             for (const auto &tri : primitive(mesh.shape)) {
                 Tri transformed;
@@ -392,19 +410,26 @@ Frame compose(const Scene &s, const Camera &cam, const Mat4 &world, float aspect
     if (gameUi && !grid && !debug) drawCanvas(f, s, aspect);
     return f;
 }
-std::optional<Id> pick(const Scene &s, const Mat4 &vp, glm::vec2 ndc) {
+std::optional<Id> pick(const Scene &s, const Mat4 &vp, glm::vec2 ndc, std::optional<Vec3> eye) {
     float best = 1;
     std::optional<Id> hit;
     for (auto &o : s.objects) {
         if (!s.meshes.contains(o.id) || !s.enabled(o.id))
             continue;
-        auto inv = glm::inverse(vp * s.world(o.id));
+        const auto model = s.world(o.id);
+        const auto *shape = &s.meshes.at(o.id).shape;
+        if (auto lod = s.lodGroups.find(o.id); eye && lod != s.lodGroups.end() &&
+            glm::distance(Vec3(model[3]), *eye) >= lod->second.distance) {
+            if (lod->second.farShape == "None") continue;
+            shape = &lod->second.farShape;
+        }
+        auto inv = glm::inverse(vp * model);
         auto unproject = [&](float z) {
             auto p = inv * glm::vec4(ndc, z, 1);
             return Vec3(p) / p.w;
         };
         auto start = unproject(-1), ray = unproject(1) - start;
-        for (auto &t : primitive(s.meshes.at(o.id).shape)) {
+        for (auto &t : primitive(*shape)) {
             auto a = t[1] - t[0], b = t[2] - t[0], h = glm::cross(ray, b), r = start - t[0];
             float det = glm::dot(a, h);
             if (std::abs(det) < 1.e-8f)

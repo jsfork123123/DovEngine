@@ -1,4 +1,5 @@
 #include "Internal.hpp"
+#include <DovEngine/AssetIdentity.hpp>
 #include <DovEngine/Physics.hpp>
 #include <algorithm>
 #include <cmath>
@@ -17,26 +18,38 @@ fs::path location(const fs::path &directory, const std::string &filename) {
     return file;
 }
 std::string source(const fs::path &directory, const std::string &filename) {
-    auto path = location(directory, filename);
-    if (!fs::is_regular_file(path))
-        throw std::runtime_error("Missing Assets/Scripts/" + filename);
+    auto path=AssetIdentity::resolve(directory,filename);
+    if (path.extension()!=".dovscript" || fs::is_symlink(directory))
+        throw std::runtime_error("Expected a .dovscript file in Assets/Scripts");
     if (fs::file_size(path) > 65536)
         throw Diagnostic(1, "Script exceeds 64 KiB");
     return read(path);
 }
 std::string starter(const std::string &name) {
-    return "import dov.engine\nimport dov.input\n\nclass " + name + R"( extends Behaviour:
-    public float speed = 4
-    public float turn = 45
+    return "class " + name + R"( extends Behaviour:
+    override void awake():
+        pass
+
+    override void onEnable():
+        pass
 
     override void start():
-        Debug.log("Ready! Move with WASD.")
+        pass
 
-    override void update(float deltaTime):
-        float x = Input.getAxis("Horizontal")
-        float z = Input.getAxis("Vertical")
-        transform.position += Vector3(x, 0, -z) * speed * deltaTime
-        transform.rotation.y += turn * deltaTime
+    override void fixedUpdate(float dt):
+        pass
+
+    override void update(float dt):
+        pass
+
+    override void lateUpdate(float dt):
+        pass
+
+    override void onDisable():
+        pass
+
+    override void onDestroy():
+        pass
 )";
 }
 namespace {
@@ -89,6 +102,12 @@ struct Context {
         if (body == scene.bodies.end()) error("body requires Rigid Body");
         return body->second;
     }
+    template<class Map>
+    auto &component(Map &map, const char *name) {
+        auto value = map.find(self.id);
+        if (value == map.end()) error(std::string("Property requires ") + name);
+        return value->second;
+    }
     Vec3 &vec(int index) {
         auto &transform = scene.at(self.id).transform;
         switch (index) {
@@ -102,6 +121,8 @@ struct Context {
             if (scene.meshes.contains(self.id))
                 return scene.meshes.at(self.id).albedo;
             error("renderer.color requires a Mesh Renderer");
+        case ConstantForce: return component(scene.constantForces, "Constant Force");
+        case AmbientColor: return component(scene.ambientLights, "Ambient Light").color;
         case Gravity: return scene.gravity;
         case AngularVelocity: return localBody().angularVelocity;
         case Torque: return localBody().torque;
@@ -141,6 +162,10 @@ struct Context {
         if (index == Elapsed)
             return elapsed;
         switch (index) {
+        case AmbientIntensity: return component(scene.ambientLights, "Ambient Light").intensity;
+        case FogRadius: return component(scene.fogVolumes, "Fog Volume").radius;
+        case FogDensity: return component(scene.fogVolumes, "Fog Volume").density;
+        case LodDistance: return component(scene.lodGroups, "LOD Group").distance;
         case LightPower: return localLight().intensity;
         case LightRange: return localLight().range;
         case LightInner: return localLight().inner;
@@ -168,6 +193,8 @@ struct Context {
     }
     Vec3 fetch(Reference r) {
         switch (r.slot) {
+        case AmbientIntensity: case FogRadius: case FogDensity: case LodDistance:
+            return Vec3(scalar(r.slot));
         case AudioVolume: return Vec3(localAudio().volume);
         case ContactOther: return Vec3(float(other));
         case Grounded: return Vec3(float(localBody().grounded));
@@ -210,6 +237,9 @@ struct Context {
             if (!(std::abs(v[i]) <= 1.e7f))
                 error("Value out of range");
         switch (r.slot) {
+        case AmbientIntensity: scalar(r.slot) = glm::clamp(v.x, 0.f, 16.f); return;
+        case FogRadius: case LodDistance: scalar(r.slot) = glm::clamp(v.x, .01f, 100000.f); return;
+        case FogDensity: scalar(r.slot) = glm::clamp(v.x, 0.f, 4.f); return;
         case LightShadows: localLight().shadows = v.x != 0; return;
         case CameraOrtho: localCamera().orthographic = v.x != 0; return;
         case CameraSky: localCamera().skybox = v.x != 0; return;

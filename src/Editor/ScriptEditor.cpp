@@ -1,3 +1,4 @@
+#include <DovEngine/AssetIdentity.hpp>
 #include "Editor.hpp"
 #include <QProcess>
 #include <algorithm>
@@ -7,7 +8,17 @@ void Editor::attachScript(const Id &id, const std::string &file) {
     if (playing || !scene.contains(id))
         return;
     auto &components = scene.scripts[id];
-    if (std::none_of(components.begin(), components.end(), [&](const auto &sc) { return sc.file == file; })) {
+    const auto directory = project.root() / "Assets/Scripts";
+    const auto path = AssetIdentity::resolve(directory, file);
+    auto attached = [&](const auto &sc) {
+        if (sc.file == file) return true;
+        try {
+            return AssetIdentity::resolve(directory, sc.file) == path;
+        } catch (const std::exception &) {
+            return false;
+        }
+    };
+    if (std::none_of(components.begin(), components.end(), attached)) {
         components.push_back(ScriptComponent{file});
         commit();
         log("Attached " + file + " to " + scene.at(id).name);
@@ -36,23 +47,23 @@ void Editor::openScript(Id id, std::string file) {
     body->setSpacing(12);
     body->addWidget(label("Script for " + q(scene.at(id).name), "brand"));
     auto files = new QComboBox;
-    files->addItem("New movement script");
+    files->addItem("New Behaviour");
     QStringList names;
-    for (const auto &item : fs::directory_iterator(folder))
+    for (const auto &item : fs::recursive_directory_iterator(folder))
         if (!item.is_symlink() && item.is_regular_file() && item.path().extension() == ".dovscript")
-            names << showPath(item.path().filename());
+            names << showPath(item.path().lexically_relative(folder));
     names.sort();
     files->addItems(names);
     body->addWidget(files);
     auto name = new QLineEdit;
     name->setPlaceholderText("Class name");
-    std::string suggest = "Move";
+    std::string suggest = "NewBehaviour";
     for (int n = 2; fs::exists(folder / (suggest + ".dovscript")); n++)
-        suggest = "Move" + std::to_string(n);
+        suggest = "NewBehaviour" + std::to_string(n);
     name->setText(q(suggest));
     name->selectAll();
     body->addWidget(name);
-    auto explanation = label("Use WASD to move and edit speed in the Inspector.", "muted");
+    auto explanation = label("Create an empty Behaviour with lifecycle callbacks.", "muted");
     explanation->setWordWrap(true);
     body->addWidget(explanation);
     auto ok = button("Create and edit", [&] { d.accept(); }, "primary");
@@ -61,7 +72,7 @@ void Editor::openScript(Id id, std::string file) {
         name->setVisible(!i);
         ok->setText(i ? "Attach and open" : "Create and edit");
         explanation->setText(i ? "Each object gets its own field values."
-                               : "Use WASD to move and edit speed in the Inspector.");
+                               : "Create an empty Behaviour with lifecycle callbacks.");
     });
     connect(name, &QLineEdit::returnPressed, &d, &QDialog::accept);
     name->setFocus();
@@ -69,7 +80,8 @@ void Editor::openScript(Id id, std::string file) {
         if (files->currentIndex()) {
             file = files->currentText().toStdString();
             Script::compile(Script::source(folder, file));
-            attachScript(id, file);
+            auto path = AssetIdentity::resolve(folder, file);
+            attachScript(id, AssetIdentity::reference(folder, path));
             launchStudio(file);
             return;
         }
@@ -94,7 +106,7 @@ void Editor::createScript(const Id &id, const std::string &file) {
     if (fs::exists(path))
         throw std::runtime_error("A file with this name already exists.");
     write(path, Script::starter(showPath(path.stem()).toStdString()));
-    attachScript(id, file);
+    attachScript(id, AssetIdentity::reference(path.parent_path(), path));
     browse();
 }
 void Editor::launchStudio(const std::string &file) {

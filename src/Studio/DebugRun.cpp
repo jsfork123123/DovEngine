@@ -1,3 +1,4 @@
+#include <DovEngine/AssetIdentity.hpp>
 #include "DebugRun.hpp"
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -12,9 +13,11 @@ QJsonObject debugRun(const Project &project, const Script::SourceOverrides &over
     auto scene = project.load();
     auto directory = project.root() / "Assets/Scripts";
     QJsonArray issues;
+    std::map<fs::path, const std::string *> overridesByPath;
+    Script::SourceOverrides references = overrides;
     // Open documents include unattached files. Check their syntax even if the scene can't run them.
     for (const auto &[file, text] : overrides) {
-        Script::location(directory, file);
+        overridesByPath.emplace(AssetIdentity::resolve(directory, file), &text);
         try {
             Script::compile(text);
         } catch (const Script::Diagnostic &error) {
@@ -27,7 +30,16 @@ QJsonObject debugRun(const Project &project, const Script::SourceOverrides &over
     if (!issues.empty())
         return {{"issues", issues}, {"frames", 0}, {"callbacks", 0}};
     Script::World world;
-    world.start(scene, directory, overrides);
+    for (const auto &[id, components] : scene.scripts)
+        for (const auto &script : components) {
+            try {
+                auto source = overridesByPath.find(AssetIdentity::resolve(directory, script.file));
+                if (source != overridesByPath.end()) references[script.file] = *source->second;
+            } catch (const std::exception &) {
+                // World reports unresolved attached scripts alongside other runtime diagnostics.
+            }
+        }
+    world.start(scene, directory, references);
     constexpr int frames = 120;
     QElapsedTimer clock;
     qint64 slowest = 0;

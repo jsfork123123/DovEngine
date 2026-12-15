@@ -104,5 +104,5 @@ std::unique_ptr<DovRHI> vulkan(bool validation = false, Surface surface = {});
 std::unique_ptr<DovRHI> renderer(std::string api = "Vulkan", Surface surface = {});
 Frame compose(const Scene &, const Camera &, const Mat4 &cameraTransform, float aspect, bool grid = false,
               bool indexed = false,const Graphics &graphics={},int debug=0,bool gameUi=true);
-std::optional<Id> pick(const Scene &, const Mat4 &vp, glm::vec2 ndc);
+std::optional<Id> pick(const Scene &, const Mat4 &vp, glm::vec2 ndc, std::optional<Vec3> eye = {});
 } // namespace Dov

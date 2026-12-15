@@ -1,4 +1,5 @@
 #include <DovEngine/Assets.hpp>
+#include <DovEngine/AssetIdentity.hpp>
 #include <assimp/cimport.h>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
@@ -117,18 +118,19 @@ Texture decodeTexture(const fs::path &path) {
 uint64_t revision(){return epoch;}
 void use(const fs::path &dir) {
     ++epoch;
+    AssetIdentity::invalidate();
     models.clear();
     images.clear();
     root = fs::absolute(dir);
 }
 const Model &model(const std::string &file) {
     if (!models.contains(file))
-        models.emplace(file, decodeModel(location(file, false)));
+        models.emplace(file, decodeModel(AssetIdentity::resolve(root/"Models",file)));
     return models.at(file);
 }
 const Texture &texture(const std::string &file) {
     if (!images.contains(file))
-        images.emplace(file, decodeTexture(location(file, true)));
+        images.emplace(file, decodeTexture(AssetIdentity::resolve(root/"Textures",file)));
     return images.at(file);
 }
 std::string importFile(const fs::path &src, bool image) {

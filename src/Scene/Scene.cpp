@@ -53,6 +53,10 @@ void Scene::reparent(const Id &child, const Id &parent) {
             throw std::runtime_error("Parenting cycle");
     at(child).parent = parent;
 }
+Vec3 Scene::appliedForce(const Id &id, Vec3 force) const {
+    auto entry = constantForces.find(id);
+    return entry == constantForces.end() ? force : force + entry->second;
+}
 void Scene::erase(const Id &id) {
     Id key = id;
     std::vector<Id> kids;
@@ -73,6 +77,10 @@ void Scene::erase(const Id &id) {
     lights.erase(key);
     volumes.erase(key);
     scripts.erase(key);
+    constantForces.erase(key);
+    ambientLights.erase(key);
+    fogVolumes.erase(key);
+    lodGroups.erase(key);
     std::erase_if(objects, [&](auto &o) { return o.id == key; });
 }
 Id Scene::duplicate(const Id &id, Id root) {
@@ -104,6 +112,10 @@ Id Scene::duplicate(const Id &id, Id root) {
     copy(lights);
     copy(volumes);
     copy(scripts);
+    copy(constantForces);
+    copy(ambientLights);
+    copy(fogVolumes);
+    copy(lodGroups);
     for (auto &kid : kids)
         duplicate(kid, dest);
     return dest;
@@ -286,6 +298,20 @@ std::string Scene::serialize() const {
                 out["boxes"].push_back({{"position", arr(box.pose.position)}, {"rotation", arr(box.pose.rotation)},
                                         {"scale", arr(box.pose.scale)}, {"parts", parts}});
             }
+        }
+        if (constantForces.contains(i))
+            j["constantForce"] = arr(constantForces.at(i));
+        if (ambientLights.contains(i)) {
+            const auto &light = ambientLights.at(i);
+            j["ambientLight"] = {{"color", arr(light.color)}, {"intensity", light.intensity}};
+        }
+        if (fogVolumes.contains(i)) {
+            const auto &fog = fogVolumes.at(i);
+            j["fogVolume"] = {{"radius", fog.radius}, {"density", fog.density}};
+        }
+        if (lodGroups.contains(i)) {
+            const auto &lod = lodGroups.at(i);
+            j["lodGroup"] = {{"distance", lod.distance}, {"farShape", lod.farShape}};
         }
         if (spins.contains(i))
             j["spin"] = arr(spins.at(i).degrees);
@@ -527,6 +553,25 @@ Scene Scene::parse(std::string_view data) {
                 }
                 if (c.boxes.empty()) throw std::runtime_error("Empty Collision");
             }
+        }
+        if (j.contains("constantForce"))
+            s.constantForces[id] = vec(j.at("constantForce"));
+        if (j.contains("ambientLight")) {
+            const auto &light = j.at("ambientLight");
+            s.ambientLights[id] = {glm::clamp(vec(light.at("color")), Vec3(0), Vec3(1)),
+                                   std::clamp(light.at("intensity").get<float>(), 0.f, 16.f)};
+        }
+        if (j.contains("fogVolume")) {
+            const auto &fog = j.at("fogVolume");
+            s.fogVolumes[id] = {std::clamp(fog.at("radius").get<float>(), .01f, 100000.f),
+                               std::clamp(fog.at("density").get<float>(), 0.f, 4.f)};
+        }
+        if (j.contains("lodGroup")) {
+            const auto &lod = j.at("lodGroup");
+            auto shape = lod.at("farShape").get<std::string>();
+            if (shape != "Cube" && shape != "Quad" && shape != "Sphere" && shape != "None")
+                throw std::runtime_error("Unknown LOD shape");
+            s.lodGroups[id] = {std::clamp(lod.at("distance").get<float>(), .01f, 100000.f), shape};
         }
         if (j.contains("spin"))
             s.spins[id] = {vec(j.at("spin"))};

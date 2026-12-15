@@ -1,3 +1,4 @@
+#include <DovEngine/AssetIdentity.hpp>
 #include "Studio.hpp"
 #include "../Editor/CodeBox.hpp"
 #include "../Editor/ScriptColors.hpp"
@@ -238,14 +239,14 @@ void Studio::refresh() {
     explorer->clear();
     if (!fs::is_directory(scripts))
         return;
-    for (const auto &entry : fs::directory_iterator(scripts))
+    for (const auto &entry : fs::recursive_directory_iterator(scripts))
         if (!entry.is_symlink() && entry.is_regular_file() && entry.path().extension() == ".dovscript")
             explorer->addItem(
-                new QListWidgetItem(controlIcon(Control::Code), showPath(entry.path().filename())));
+                new QListWidgetItem(controlIcon(Control::Code), showPath(entry.path().lexically_relative(scripts))));
     explorer->sortItems();
 }
 void Studio::open(const QString &file) {
-    auto path = Script::location(scripts, file.toStdString());
+    auto path = AssetIdentity::resolve(scripts, file.toStdString());
     auto key = showPath(fs::canonical(path));
 #ifdef _WIN32
     key = key.toCaseFolded();
@@ -257,7 +258,7 @@ void Studio::open(const QString &file) {
     }
     auto source = Script::source(scripts, file.toStdString());
     auto page = new ScriptPage;
-    page->file = file;
+    page->file = showPath(path.lexically_relative(scripts));
     page->baseline = QByteArray::fromStdString(source);
     page->setObjectName("code");
     auto mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -268,7 +269,7 @@ void Studio::open(const QString &file) {
     page->document()->setModified(false);
     new Colors(page->document());
     documents.emplace(key, page);
-    tabs->setCurrentIndex(tabs->addTab(page, file));
+    tabs->setCurrentIndex(tabs->addTab(page, page->file));
     tabs->setTabToolTip(tabs->indexOf(page), showPath(path));
     connect(page->document(), &QTextDocument::modificationChanged, this, [this, page](bool dirty) {
         tabs->setTabText(tabs->indexOf(page), page->file + (dirty ? " *" : ""));
@@ -312,7 +313,8 @@ void Studio::showProblems() {
 bool Studio::save(ScriptPage *page) {
     if (!page->document()->isModified())
         return true;
-    auto path = Script::location(scripts, page->file.toStdString());
+    AssetIdentity::invalidate();
+    auto path = AssetIdentity::resolve(scripts, page->file.toStdString());
     if (diskText(path) != page->baseline) {
         QMessageBox::warning(this, "Script changed on disk",
                              page->file +
